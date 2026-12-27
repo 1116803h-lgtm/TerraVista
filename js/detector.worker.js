@@ -70,6 +70,8 @@ const ACCIONES = {
   async inferir(m) { const a = new Float32Array(m.externo ? await externo(m.datos, m.lado, m.umbral) : cajasRetina(await correr(m.datos, m.lado, ['boxes', 'scores']), m.umbral)); return [{ cajas: a }, [a.buffer]]; },
   async cabeza(m) { cabeza = m.cabeza; return [{}]; },
   async contar(m) { const a = new Float32Array(picos(aplicarCabeza(await rasgos(m.datos, m.base), cabeza), cabeza.K, m.umbral).flat()); return [{ cajas: a }, [a.buffer]]; },
+  // Probabilidad de interior por celda, para modelos de contorno
+  async mapa(m) { const { K } = cabeza, s = aplicarCabeza(await rasgos(m.datos, m.base), cabeza), n = NC * NC, prob = new Float32Array(n), clase = new Uint8Array(n); for (let q = 0; q < n; q++) { let v = -1e9; for (let k = 0; k < K; k++) if (s[q * (K + 2) + k] > v) { v = s[q * (K + 2) + k]; clase[q] = k; } prob[q] = 1 / (1 + Math.exp(-v)); } return [{ prob, clase }, [prob.buffer, clase.buffer]]; },
   async nuevo(m) { curso = { D: m.D, K: m.K, base: m.base, r: azar(7), previas: m.previas.map(p => desempacar(p, m.D, m.K, m.mapa)), lotes: [[], []] }; return [{}]; },
   // grupo: 0 fuera de la zona, 1 práctica, 2 franja apartada
   async muestrear({ datos, obj, grupo }) {

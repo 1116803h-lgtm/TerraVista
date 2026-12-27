@@ -30,11 +30,20 @@ Todo conteo se puede limitar a una zona dibujada y corregir a mano (agregar y qu
 
 ## Entrenar un modelo propio
 
-1. Cuenta con el modelo más parecido, o empieza sin contar si el objeto es nuevo.
-2. Corrige con *Agregar* (clic, o arrastrar para encerrar el objeto) y *Quitar* hasta que no falte ni sobre nada. En imágenes grandes, dibuja una zona y corrige solo ahí: lo que queda fuera no se usa.
-3. Si quieres distinguir tipos o especies, etiqueta todos los objetos en *Separar por especie o tipo*.
-4. En *Entrenar un modelo propio*, ponle nombre, elige de qué partir y entrena. Hacen falta 8 objetos; con 20 o más se aparta una parte de la imagen para medir el acierto.
-5. El modelo aparece en *Tus modelos*. Para mejorarlo, cuenta otra imagen con él, corrige y elige *Seguir entrenando*: conserva lo aprendido de las imágenes anteriores.
+En la pestaña **Entrenar**. No hace falta contar antes.
+
+1. Marca cada elemento con *Recuadro*, *Polígono* o *Mano alzada*. Para objetos inclinados, irregulares o pegados usa polígono o mano alzada. También puedes traer los objetos de un conteo ya corregido.
+2. Indica si marcaste todos los de la imagen (o de la zona dibujada) o solo algunos. Si fueron solo algunos, encierra con *Fondo* partes donde no haya ninguno; mientras más variadas, menos errores.
+3. Ponle nombre y entrena. Hacen falta 5 elementos; con 20 o más se aparta una parte de la imagen para medir el acierto.
+4. El modelo aparece en *Contar*. Para mejorarlo, marca otra imagen y en *Más opciones > Partir de* elige *Seguir entrenando*: conserva lo aprendido de las anteriores.
+
+Para distinguir tipos o especies, escribe en *Más opciones* el tipo de lo que vas a marcar y cámbialo entre un grupo y otro.
+
+El programa elige cómo aprender según la forma: los objetos compactos (autos, copas, animales) por su centro, y los alargados o irregulares (macrotúneles, techos, hileras) por su contorno, que también entrega su superficie.
+
+### Guardar modelos en el repositorio
+
+En *Contar*, cada modelo propio tiene *Subir al repositorio*: descarga el archivo y abre la página de GitHub para subirlo a [`modelos/propios/`](modelos/propios). Al terminar la publicación aparece en *Modelos del repositorio* para cualquiera que abra TerraVista.
 
 Es un entrenamiento ligero: una red pequeña aprende sobre los rasgos de una red grande que no cambia. Tarda de medio minuto a unos minutos sin tarjeta gráfica. Los modelos se guardan en el navegador; *Descargar* los respalda en un archivo `.tvmodelo` que se puede cargar en otro equipo.
 
@@ -73,6 +82,8 @@ Entrenamiento propio, en imágenes que no se usaron para entrenar. Aquí un acie
 | La misma y otra foto más, 218 autos | Las mismas 3 fotos | — | F1 0.90 |
 | Una foto con 19 vacas, desde Ganado | 14 vacas en 2 fotos | F1 0.92 | F1 0.96 |
 | Parte de un bosque, desde Árboles | 163 copas del resto | F1 0.83 | F1 0.79 |
+
+Macrotúneles, por contorno: con 9 marcados en una captura de pantalla de 1,005 px de ancho encontró 15 de los 16 completos de esa misma imagen, sin marcar nada de más. Falta probarlo en imágenes distintas.
 
 Entrenar sirve sobre todo para objetos nuevos o para imágenes distintas a las del modelo original. Donde el original ya funciona bien, puede no mejorar: el programa compara ambos y lo dice. En una prueba con autos claros y oscuros acertó el tipo en 86 de 93. El modelo de vehículos ya incluido obtuvo F1 0.90 en esas mismas fotos de autos.
 

@@ -1,3 +1,4 @@
+import { ANCHO, NUCLEO, Mapa, caja, area, radio, adentro, alargado, objetivosContorno, objetosDe } from './contorno.js';
 import { supresion, objetivos, separados, comparar, LADO, CEL, NC, REF } from './aprender.js';
 
 // Conteo con modelos de detección: recorre la imagen por mosaicos a la resolución que el modelo espera.
@@ -37,9 +38,9 @@ const dirigir = u => (/^https:/.test(u) ? u : new URL(`../${u}`, import.meta.url
 export const cargarModelo = (m, cpu) => pedir({ tipo: 'cargar', clave: m.archivo ? `propio:${m.id}` : dirigir(m.url), url: m.archivo ? null : dirigir(m.url), archivo: m.archivo, cpu });
 
 // Recorre la región en mosaicos de L × L a la resolución del modelo. rgb: { r, g, b, lo:[3], hi:[3] } estira la imagen a 8 bits.
-async function recorrer(fuente, rgb, region, L, f, { cancelado, avance, texto = 'Analizando', filtro }, hacer) {
+async function recorrer(fuente, rgb, region, L, f, { cancelado, avance, texto = 'Analizando', filtro, rejilla = 0 }, hacer) {
   const T = L * f, paso = T * 0.8, [X0, Y0, X1, Y1] = region;
-  const ini = (a, b) => { const v = []; let x = a; for (;;) { v.push(x); if (x + T >= b) break; x = Math.min(x + paso, Math.max(a, b - T)); } return v; };
+  const ini = (a, b) => { const v = []; let x = a; for (;;) { v.push(x); if (x + T >= b - 1e-6) break; const z = Math.max(a, b - T); x = Math.min(x + paso, rejilla ? a + Math.ceil((z - a) / rejilla - 1e-6) * rejilla : z); } return v; };
   let M = ini(Y0, Y1).flatMap(y => ini(X0, X1).map(x => ({ x, y, T }))); if (filtro) M = filtro(M); let k = 0; const t0 = performance.now();
   for (const { x, y } of M) {
     if (cancelado?.()) return -1;
@@ -70,7 +71,8 @@ export async function detectar(fuente, rgb, region, modelo, { gsd, umbral, cpu, 
 
 /* ---------- modelos propios ---------- */
 // cabeza: { P, med, inv, D, K } entrenada sobre los rasgos de una de las BASES
-export async function detectarPropio(fuente, rgb, region, { base, cabeza, gsd: gm }, { gsd, umbral, cpu, ...op }) {
+export async function detectarPropio(fuente, rgb, region, modelo, opciones) {
+  const { base, cabeza, gsd: gm } = modelo, { gsd, umbral, cpu, ...op } = opciones; if (modelo.forma === 'contorno') return detectarContorno(fuente, rgb, region, modelo, opciones);
   alAvance = op.avance; const f = gm / gsd, [X0, Y0, X1, Y1] = region, sal = []; await cargarModelo(BASES[base], cpu); await pedir({ tipo: 'cabeza', cabeza });
   const total = await recorrer(fuente, rgb, region, LADO, f, op, async (d, x, y, T) => {
     const { cajas } = await pedir({ tipo: 'contar', datos: d, base: BASES[base].tipo, umbral }, [d.buffer]), e = 6;
@@ -81,29 +83,40 @@ export async function detectarPropio(fuente, rgb, region, { base, cabeza, gsd: g
   return total < 0 ? { items: [], cancelado: true } : { items: separados(sal), mosaicos: total };
 }
 
+async function detectarContorno(fuente, rgb, region, { base, cabeza, gsd: gm, areaMin }, { gsd, umbral, cpu, ...op }) {
+  alAvance = op.avance; const f = gm / gsd, e = CEL * f, [X0, Y0, X1, Y1] = region, M = new Mapa(Math.ceil((X1 - X0) / e - 1e-6), Math.ceil((Y1 - Y0) / e - 1e-6)); await cargarModelo(BASES[base], cpu); await pedir({ tipo: 'cabeza', cabeza });
+  const total = await recorrer(fuente, rgb, region, LADO, f, { ...op, rejilla: e }, async (d, x, y) => { const { prob, clase } = await pedir({ tipo: 'mapa', datos: d, base: BASES[base].tipo }, [d.buffer]); M.agregar(prob, clase, Math.round((x - X0) / e), Math.round((y - Y0) / e)); });
+  if (total < 0) return { items: [], cancelado: true };
+  return { mosaicos: total, items: objetosDe(M.cerrar(), umbral, { orillaC: NUCLEO * ANCHO / 2 / CEL, areaMin }).map(o => { const borde = o.p.map(([x, y]) => [Math.min(X1, X0 + x * e), Math.min(Y1, Y0 + y * e)]); return { ...caja(borde), borde, p: o.conf, c: o.c }; }) };
+}
+
 const med = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
+// Objetos alargados o irregulares se aprenden por su contorno; los compactos, por su centro
+export const formaDe = items => (med(items.map(i => (i.borde ? alargado(i.borde) : alargado([[i.x0, i.y0], [i.x1, i.y0], [i.x1, i.y1], [i.x0, i.y1]])))) > 2.8 ? 'contorno' : 'centro');
 // Tamaño de píxel de trabajo: el objeto típico debe medir unos 28 px. Los árboles se quedan en los 10 cm del modelo original si caben bien.
 export function gsdTrabajo(items, gsd, base) { const m = med(items.map(i => Math.sqrt((i.x1 - i.x0) * (i.y1 - i.y0)))) * gsd; return base === 'arboles' && m / 0.1 > 14 && m / 0.1 < 80 ? 0.1 : m / REF; }
 
 // items: el conteo corregido, con c = posición en `clases`. previo: modelo propio que se sigue entrenando. enZona(x, y): dónde vale lo corregido.
-export async function entrenarModelo(fuente, rgb, region, { items, clases, base, previo, muestras, gsd, enZona, cpu, ...op }) {
-  alAvance = op.avance; const B = BASES[base], gm = previo?.gsd ?? gsdTrabajo(items, gsd, base), f = gm / gsd, K = clases.length, n2 = NC * NC;
+export async function entrenarModelo(fuente, rgb, region, { items, clases, base, previo, muestras, gsd, enZona, parcial, fondo = [], cpu, ...op }) {
+  alAvance = op.avance; const forma = previo ? previo.forma || 'centro' : formaDe(items), con = forma === 'contorno'; for (const i of items) { i.borde ??= [[i.x0, i.y0], [i.x1, i.y0], [i.x1, i.y1], [i.x0, i.y1]]; i.r ??= radio(i.borde); }
+  const B = BASES[base], gm = previo?.gsd ?? (con ? med(items.map(i => 2 * i.r)) * gsd / ANCHO : gsdTrabajo(items, gsd, base)), f = gm / gsd, K = clases.length, n2 = NC * NC;
   // Se aparta una franja con ~30 % de los objetos para medir el acierto en algo que el modelo no vio
-  const eje = region[2] - region[0] >= region[3] - region[1] ? 0 : 1, cen = i => (eje ? i.y0 + i.y1 : i.x0 + i.x1) / 2, ord = items.map(cen).sort((a, b) => a - b), corte = items.length >= 20 ? ord[Math.floor(ord.length * 0.7)] : Infinity;
+  const eje = con ? (med(items.map(i => (i.x1 - i.x0) / (i.y1 - i.y0))) < 1 ? 0 : 1) : region[2] - region[0] >= region[3] - region[1] ? 0 : 1, cen = i => (eje ? i.y0 + i.y1 : i.x0 + i.x1) / 2, ord = items.map(cen).sort((a, b) => a - b), corte = items.length >= 20 ? ord[Math.floor(ord.length * 0.7)] : Infinity;
   await cargarModelo(B, cpu); await pedir({ tipo: 'nuevo', D: B.D, K, base: B.tipo, previas: muestras || [], mapa: previo ? previo.clases.map(c => clases.indexOf(c)) : null });
-  const toca = m => items.some(i => i.x1 > m.x && i.x0 < m.x + m.T && i.y1 > m.y && i.y0 < m.y + m.T), MAX = 40;
+  const areaMin = con ? Math.min(previo?.areaMin ?? Infinity, ...[items.map(i => area(i.borde)).sort((a, b) => a - b)[Math.floor(items.length * 0.1)] / (CEL * f) ** 2 * 0.2]) : undefined, toca = m => items.some(i => i.x1 > m.x && i.x0 < m.x + m.T && i.y1 > m.y && i.y0 < m.y + m.T), MAX = 40;
   const filtro = M => { M = M.filter(m => { for (let a = 0; a <= 4; a++) for (let b = 0; b <= 4; b++) if (enZona(m.x + m.T * a / 4, m.y + m.T * b / 4)) return true; return toca(m); }); if (M.length <= MAX) return M;
     const con = M.filter(toca), sin = M.filter(m => !toca(m)), reparte = (L, n) => (L.length <= n ? L : Array.from({ length: n }, (_, i) => L[Math.floor(i * L.length / n)])), a = reparte(con, Math.max(30, MAX - sin.length)); return a.concat(reparte(sin, MAX - a.length)); };
   const total = await recorrer(fuente, rgb, region, LADO, f, { ...op, texto: 'Estudiando', filtro }, async (d, x, y, T, r) => {
-    const obj = objetivos(items.map(i => ({ x0: (i.x0 - x) / f, y0: (i.y0 - y) / f, x1: (i.x1 - x) / f, y1: (i.y1 - y) / f, c: i.c })), K), grupo = new Uint8Array(n2); let hay = false;
-    for (let q = 0; q < n2; q++) { const X = x + (q % NC + .5) * CEL * f, Y = y + (Math.floor(q / NC) + .5) * CEL * f, p = (Math.floor(q / NC) * CEL + 2) * LADO + (q % NC) * CEL + 2, v = r.bandas[rgb.r][p]; if (v === v && enZona(X, Y)) { grupo[q] = (eje ? Y : X) > corte ? 2 : 1; hay = true; } }
+    const T2 = i => ({ p: i.borde.map(([a, b]) => [(a - x) / f, (b - y) / f]), r: i.r / f, c: i.c }), obj = con ? objetivosContorno(items.map(T2), K) : objetivos(items.map(i => ({ x0: (i.x0 - x) / f, y0: (i.y0 - y) / f, x1: (i.x1 - x) / f, y1: (i.y1 - y) / f, c: i.c })), K),
+      cerca = parcial ? (obj.cerca || objetivosContorno(items.map(T2), 1).cerca) : null, grupo = new Uint8Array(n2); let hay = false;
+    for (let q = 0; q < n2; q++) { const X = x + (q % NC + .5) * CEL * f, Y = y + (Math.floor(q / NC) + .5) * CEL * f, p = (Math.floor(q / NC) * CEL + 2) * LADO + (q % NC) * CEL + 2, v = r.bandas[rgb.r][p]; if (v === v && enZona(X, Y) && (!parcial || cerca[q] || obj.mx[q] > 0.05 || fondo.some(p => adentro(p, X, Y)))) { grupo[q] = (eje ? Y : X) > corte ? 2 : 1; hay = true; } }
     if (hay) await pedir({ tipo: 'muestrear', datos: d, obj, grupo }, [d.buffer]);
   });
   if (total < 0) return null; let prueba = null;
   if (corte < Infinity) {
-    const { cabeza } = await pedir({ tipo: 'practicar', final: false }), zona = region.slice(); zona[eje] = Math.max(region[eje], corte); const real = items.filter(i => cen(i) > corte), vale = L => L.filter(i => cen(i) > corte && enZona((i.x0 + i.x1) / 2, (i.y0 + i.y1) / 2)), o = { gsd, umbral: 0.3, cpu, ...op };
-    const r = await detectarPropio(fuente, rgb, zona, { base, cabeza, gsd: gm }, { ...o, texto: 'Comprobando' }); if (r.cancelado) return null; prueba = comparar(vale(r.items), real);
-    const a = previo ? await detectarPropio(fuente, rgb, zona, previo, { ...o, texto: 'Comparando' }) : MODELOS[base] ? await detectar(fuente, rgb, zona, MODELOS[base], { ...o, umbral: 0.02 + MODELOS[base].umbral, texto: 'Comparando' }) : null; if (a?.cancelado) return null; if (a) prueba.antes = comparar(vale(a.items), real);
+    const { cabeza } = await pedir({ tipo: 'practicar', final: false }), zona = region.slice(); zona[eje] = Math.max(region[eje], corte); const real = items.filter(i => cen(i) > corte), vale = L => L.filter(i => cen(i) > corte && enZona((i.x0 + i.x1) / 2, (i.y0 + i.y1) / 2)), o = { gsd, umbral: con ? 0.5 : 0.3, cpu, ...op };
+    const r = await detectarPropio(fuente, rgb, zona, { base, cabeza, gsd: gm, forma, areaMin }, { ...o, texto: 'Comprobando' }); if (r.cancelado) return null; prueba = comparar(vale(r.items), real);
+    const a = previo ? await detectarPropio(fuente, rgb, zona, previo, { ...o, texto: 'Comparando' }) : MODELOS[base] && !con ? await detectar(fuente, rgb, zona, MODELOS[base], { ...o, umbral: 0.02 + MODELOS[base].umbral, texto: 'Comparando' }) : null; if (a?.cancelado) return null; if (a) prueba.antes = comparar(vale(a.items), real);
   }
-  const fin = await pedir({ tipo: 'practicar', final: true }); return { cabeza: fin.cabeza, muestras: fin.muestras, gsd: gm, prueba };
+  const fin = await pedir({ tipo: 'practicar', final: true }); return { cabeza: fin.cabeza, muestras: fin.muestras, gsd: gm, forma, areaMin, prueba };
 }

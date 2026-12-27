@@ -3,6 +3,8 @@ import { BANDAS, INDICES, calcular, percentiles, estadistica, clasesDe, tabla, d
 import { compilar } from './formula.js';
 import { MODELOS, BASES, detectar, detectarPropio, entrenarModelo } from './detectar.js';
 import { listar, guardar, borrar, muestrasDe, exportar, importar } from './modelos.js';
+import { catalogo, traer, paginaSubir } from './repositorio.js';
+import { caja, area, adentro, simplificar } from './contorno.js';
 import { contarManchas, modeloColor, otsu } from './manchas.js';
 import { medirCopas } from './copas.js';
 import { buscarGrietas } from './grietas.js';
@@ -16,7 +18,7 @@ if ('serviceWorker' in navigator && window.isSecureContext && !new URLSearchPara
     await navigator.serviceWorker.ready; if (!window.crossOriginIsolated && !sessionStorage.tvIso && !S.fuente && !S.ocupado) { sessionStorage.tvIso = 1; location.reload(); } }).catch(() => {});
 }
 
-const S = { fuente: null, archivos: [], roles: {}, vista: null, base: null, zona: null, dib: null, items: [], ejemplos: [], que: '', tipos: [], tipoSel: null, propios: [], contado: null,
+const S = { fuente: null, archivos: [], roles: {}, vista: null, base: null, zona: null, dib: null, items: [], ejemplos: [], que: '', tipos: [], tipoSel: null, propios: [], repo: [], marcas: [], hist: [], trazo: null,
   indice: null, valores: null, capaInd: null, grietas: null, capaG: null, modo: 'mover', t: { s: 1, x: 0, y: 0 }, parche: null, ocupado: false, cancel: false, arr: null, hoja: 'contar' };
 
 /* ---------- mensajes ---------- */
@@ -29,7 +31,7 @@ async function tarea(f) {
 }
 function botones() {
   const h = !!S.fuente && !S.ocupado; for (const i of ['contar', 'grietas', 'indice', 'alinear']) $(i).disabled = !h;
-  $('cancelar').hidden = $('cancelar2').hidden = !(S.ocupado && S.hoja === 'contar'); $('entrenar').disabled = !h; $('copas').disabled = !h || !S.items.length; $('clasificar').disabled = !h || new Set(S.items.filter(i => i.manual).map(i => i.tipo)).size < 2;
+  $('cancelar').hidden = $('cancelar2').hidden = !S.ocupado; if (S.hoja === 'contar') $('cancelar2').hidden = true; else $('cancelar').hidden = true; $('entrenar').disabled = !h; $('copas').disabled = !h || !S.items.length; $('clasificar').disabled = !h || new Set(S.items.filter(i => i.manual).map(i => i.tipo)).size < 2;
 }
 
 /* ---------- abrir ---------- */
@@ -50,10 +52,10 @@ const capas = nuevas => tarea(async () => { const act = S.fuente?.partes ? S.arc
 const abrirUno = async a => usar(esTiff(a) ? await FuenteTiff.abrir(a) : await FuenteFoto.abrir(a));
 
 async function usar(f) {
-  Object.assign(S, { fuente: f, zona: null, dib: null, items: [], ejemplos: [], tipos: [], tipoSel: null, indice: null, valores: null, capaInd: null, grietas: null, capaG: null, parche: null });
+  Object.assign(S, { desde: null, fuente: f, zona: null, dib: null, items: [], ejemplos: [], marcas: [], hist: [], trazo: null, tipos: [], tipoSel: null, indice: null, valores: null, capaInd: null, grietas: null, capaG: null, parche: null });
   for (const i of ['resConteo', 'resIndice', 'resPav']) $(i).hidden = true; $('nEj').textContent = '0 marcados'; $('indice').value = '';
   const { roles, seguro } = asignarBandas(f); S.roles = roles; S.seguro = seguro;
-  await leerVista(); ficha(); listaIndices(); listaTipos(); $('vacio').hidden = true; $('herramientas').hidden = false; modo('mover'); ajustar();
+  await leerVista(); ficha(); listaIndices(); listaTipos(); leeMarcas(); $('notaEntreno').textContent = ''; $('contarCon').hidden = true; $('vacio').hidden = true; $('herramientas').hidden = false; modo('mover'); ajustar();
 }
 async function leerVista() {
   const f = S.fuente, k = Math.min(1, 2400 / Math.max(f.ancho, f.alto)), w = Math.max(1, Math.round(f.ancho * k)), h = Math.max(1, Math.round(f.alto * k));
@@ -105,6 +107,9 @@ function dibujar(g, W, H, t, dpr, c) {
       if (Math.max(w, h) * t.s < 9) { g.arc(X, Y, 2.4 / t.s, 0, 7); g.fill(); } else { if (it.copa) { it.copa.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); } else g.ellipse(X, Y, w / 2, h / 2, 0, 0, 7); g.stroke(); if (it.manual) { g.beginPath(); g.arc(X, Y, 3 / t.s, 0, 7); g.fill(); } } }
     g.strokeStyle = '#fff'; g.setLineDash([5 / t.s, 4 / t.s]); for (const e of S.ejemplos) g.strokeRect(e.x0, e.y0, e.x1 - e.x0, e.y1 - e.y0); if (S.arr?.caja) { const b = S.arr.caja; g.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); } g.setLineDash([]);
   }
+  if (S.hoja === 'entrenar') { const cl = [...new Set(S.marcas.map(m => m.tipo))].filter(Boolean), tr = (p, cierra) => { g.beginPath(); p.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); if (cierra) g.closePath(); };
+    g.lineWidth = 2 / t.s; for (const m of S.marcas) { if (!ve(m)) continue; g.strokeStyle = g.fillStyle = m.fondo ? '#ff7a6b' : m.tipo ? COLORES[(cl.indexOf(m.tipo) + 1) % COLORES.length] : '#7be0d0'; tr(m.borde, true); g.globalAlpha = 0.18; g.fill(); g.globalAlpha = 1; if (m.fondo) g.setLineDash([6 / t.s, 5 / t.s]); g.stroke(); g.setLineDash([]); }
+    g.strokeStyle = g.fillStyle = '#fff'; const b = S.arr?.caja; if (b) g.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); if (S.trazo) { tr(S.trazo); g.stroke(); if (S.modo === 'mPoli') for (const [x, y] of S.trazo) { g.beginPath(); g.arc(x, y, 4 / t.s, 0, 7); g.fill(); } } }
   if (S.hoja === 'pavimento' && S.grietas) { g.fillStyle = '#ff5a36'; for (const q of S.grietas) if (ve(q)) { const e = q.esc; g.beginPath(); for (const [x, y] of q.pts) g.rect(x, y, Math.max(e, 1.2 / t.s), Math.max(e, 1.2 / t.s)); g.fill(); } }
   const z = S.dib || S.zona; if (z?.length) { g.lineWidth = 2 / t.s; g.strokeStyle = '#ffd166'; g.beginPath(); z.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); if (S.zona && !S.dib) g.closePath(); g.stroke(); if (S.dib) for (const [x, y] of z) { g.fillStyle = '#ffd166'; g.beginPath(); g.arc(x, y, 4 / t.s, 0, 7); g.fill(); } }
 }
@@ -118,22 +123,24 @@ function detalle() {
     try { const r = await f.leer(x0, y0, x1, y1, w, h); if (S.fuente !== f || S.t.s !== t.s || S.t.x !== t.x || S.t.y !== t.y) return; S.parche = { c: aCanvas(r, S.rgb), x0, y0, x1, y1, cl }; pintar(); } catch (e) { console.warn(e); }
   }, 220);
 }
-const AYUDA = { zona: 'Haz clic en cada vértice. Doble clic para cerrar la zona.', agregar: 'Haz clic donde falte un objeto, o arrastra para encerrarlo y darle su tamaño.', quitar: 'Haz clic sobre lo que quieras quitar.', ejemplo: 'Arrastra para encerrar cada objeto, ajustado a su contorno. Marca al menos 3.', etiquetar: 'Haz clic en los objetos de este tipo.' };
-function modo(m) { S.modo = m; if (m !== 'zona') S.dib = null; document.querySelectorAll('#herramientas [data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m)); cv.classList.toggle('cruz', m !== 'mover'); pista(AYUDA[m]); if (m !== 'etiquetar' && S.tipoSel) { S.tipoSel = null; listaTipos(); } pintar(); }
+const AYUDA = { zona: 'Haz clic en cada vértice. Doble clic para cerrar la zona.', agregar: 'Haz clic donde falte un objeto, o arrastra para encerrarlo y darle su tamaño.', quitar: 'Haz clic sobre lo que quieras quitar.', ejemplo: 'Arrastra para encerrar cada objeto, ajustado a su contorno. Marca al menos 3.', etiquetar: 'Haz clic en los objetos de este tipo.',
+  mCaja: 'Arrastra de una esquina a la otra para encerrar un elemento.', mPoli: 'Haz clic en cada vértice del contorno. Doble clic para cerrar.', mMano: 'Mantén presionado y recorre el contorno del elemento. Se cierra al soltar.', mFondo: 'Encierra a mano alzada una parte donde no haya ningún elemento.' };
+function modo(m) { S.modo = m; if (m !== 'zona') S.dib = null; if (m !== 'mPoli') S.trazo = null; document.querySelectorAll('#herramientas [data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m)); cv.classList.toggle('cruz', m !== 'mover'); pista(AYUDA[m]); if (m !== 'etiquetar' && S.tipoSel) { S.tipoSel = null; listaTipos(); } pintar(); }
 
 const dedos = new Map();
 cv.addEventListener('pointerdown', e => { if (!S.fuente) return; cv.setPointerCapture(e.pointerId); dedos.set(e.pointerId, [e.offsetX, e.offsetY]); const [x, y] = aImg(e.offsetX, e.offsetY);
-  S.arr = dedos.size > 1 ? null : { px: e.offsetX, py: e.offsetY, t: { ...S.t }, caja: (S.modo === 'ejemplo' || (S.modo === 'agregar' && S.hoja === 'contar')) && e.button === 0 ? { x0: x, y0: y, x1: x, y1: y, ax: x, ay: y } : null, movio: false }; });
+  S.arr = dedos.size > 1 ? null : { px: e.offsetX, py: e.offsetY, t: { ...S.t }, caja: (S.modo === 'ejemplo' || S.modo === 'mCaja' || (S.modo === 'agregar' && S.hoja === 'contar')) && e.button === 0 ? { x0: x, y0: y, x1: x, y1: y, ax: x, ay: y } : null, movio: false }; if (S.arr && e.button === 0 && (S.modo === 'mMano' || S.modo === 'mFondo')) { S.arr.mano = true; S.trazo = [[x, y]]; } else if (S.modo !== 'mPoli') S.trazo = null; });
 cv.addEventListener('pointermove', e => { if (!S.fuente) return; const [x, y] = aImg(e.offsetX, e.offsetY); estado(x, y);
   if (dedos.has(e.pointerId) && dedos.size === 2) { const [a, b] = [...dedos.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); dedos.set(e.pointerId, [e.offsetX, e.offsetY]); const [c, d] = [...dedos.values()]; acercar((c[0] + d[0]) / 2, (c[1] + d[1]) / 2, Math.hypot(c[0] - d[0], c[1] - d[1]) / (d0 || 1)); return; }
   const r = S.arr; if (!r) return; if (Math.hypot(e.offsetX - r.px, e.offsetY - r.py) > 4) r.movio = true;
-  if (r.caja) Object.assign(r.caja, { x0: Math.min(x, r.caja.ax), x1: Math.max(x, r.caja.ax), y0: Math.min(y, r.caja.ay), y1: Math.max(y, r.caja.ay) }); else if (r.movio) S.t = { s: r.t.s, x: r.t.x + e.offsetX - r.px, y: r.t.y + e.offsetY - r.py }; pintar(); });
+  if (r.mano) { const u = S.trazo?.at(-1); if (u && Math.hypot(x - u[0], y - u[1]) * S.t.s > 2) S.trazo.push([x, y]); } else if (r.caja) Object.assign(r.caja, { x0: Math.min(x, r.caja.ax), x1: Math.max(x, r.caja.ax), y0: Math.min(y, r.caja.ay), y1: Math.max(y, r.caja.ay) }); else if (r.movio) S.t = { s: r.t.s, x: r.t.x + e.offsetX - r.px, y: r.t.y + e.offsetY - r.py }; pintar(); });
 const suelta = e => { const r = S.arr; dedos.delete(e.pointerId); S.arr = null; if (!r || !S.fuente || e.type === 'pointercancel') return pintar();
-  if (r.caja && !(S.modo === 'agregar' && !r.movio)) { const b = r.caja; if ((b.x1 - b.x0) * S.t.s > 3 && (b.y1 - b.y0) * S.t.s > 3) { if (S.modo === 'agregar') { agregar(b.x0, b.y0, b.x1, b.y1); return pintar(); } S.ejemplos.push(b); $('nEj').textContent = `${S.ejemplos.length} marcados`; } } else if (!r.movio && e.button === 0) clic(...aImg(e.offsetX, e.offsetY)); pintar(); };
+  if (r.mano) { const p = S.trazo; S.trazo = null; if (p?.length > 2) marcar(simplificar(p, 1.5 / S.t.s), S.modo === 'mFondo'); return pintar(); }
+  if (r.caja && !(S.modo === 'agregar' && !r.movio)) { const b = r.caja; if ((b.x1 - b.x0) * S.t.s > 3 && (b.y1 - b.y0) * S.t.s > 3) { if (S.modo === 'mCaja') { marcar([[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]]); return pintar(); } if (S.modo === 'agregar') { agregar(b.x0, b.y0, b.x1, b.y1); return pintar(); } S.ejemplos.push(b); $('nEj').textContent = `${S.ejemplos.length} marcados`; } } else if (!r.movio && e.button === 0) clic(...aImg(e.offsetX, e.offsetY)); pintar(); };
 cv.addEventListener('pointerup', suelta); cv.addEventListener('pointercancel', suelta);
-cv.addEventListener('dblclick', () => { if (S.modo === 'zona' && S.dib) cerrarZona(); });
+cv.addEventListener('dblclick', () => { if (S.modo === 'zona' && S.dib) cerrarZona(); else if (S.modo === 'mPoli') cerrarPoli(); });
 cv.addEventListener('wheel', e => { e.preventDefault(); if (S.fuente) acercar(e.offsetX, e.offsetY, Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0016))); }, { passive: false });
-cv.addEventListener('keydown', e => { const k = e.key, t = S.t; if (k === 'Escape') modo('mover'); else if (k === 'Enter' && S.dib) cerrarZona(); else if (k === '+' || k === '-') acercar(cv.clientWidth / 2, cv.clientHeight / 2, k === '+' ? 1.3 : 1 / 1.3); else if (k.startsWith('Arrow')) { S.t = { ...t, x: t.x + (k === 'ArrowLeft' ? 60 : k === 'ArrowRight' ? -60 : 0), y: t.y + (k === 'ArrowUp' ? 60 : k === 'ArrowDown' ? -60 : 0) }; pintar(); } else return; e.preventDefault(); });
+cv.addEventListener('keydown', e => { const k = e.key, t = S.t; if (k === 'Escape') modo('mover'); else if (k === 'Enter' && S.trazo) cerrarPoli(); else if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z' && S.hoja === 'entrenar') deshacer(); else if (k === 'Enter' && S.dib) cerrarZona(); else if (k === '+' || k === '-') acercar(cv.clientWidth / 2, cv.clientHeight / 2, k === '+' ? 1.3 : 1 / 1.3); else if (k.startsWith('Arrow')) { S.t = { ...t, x: t.x + (k === 'ArrowLeft' ? 60 : k === 'ArrowRight' ? -60 : 0), y: t.y + (k === 'ArrowUp' ? 60 : k === 'ArrowDown' ? -60 : 0) }; pintar(); } else return; e.preventDefault(); });
 function acercar(px, py, f) { const [x, y] = aImg(px, py), s = Math.max(1e-3, Math.min(40, S.t.s * f)); S.t = { s, x: px - x * s, y: py - y * s }; pintar(); }
 function estado(x, y) {
   const f = S.fuente, V = S.vista; if (x < 0 || y < 0 || x >= f.ancho || y >= f.alto) return void ($('estado').textContent = ''); let t = `${Math.floor(x)}, ${Math.floor(y)} px`;
@@ -145,13 +152,38 @@ function clic(x, y) {
   if (S.modo === 'zona') { (S.dib ??= []).push([x, y]); return; }
   const cerca = L => { let b = null, bd = Infinity; for (const it of L) { const X = (it.x0 + it.x1) / 2, Y = (it.y0 + it.y1) / 2, d = Math.hypot(X - x, Y - y), r = Math.max(it.x1 - it.x0, it.y1 - it.y0) / 2 + 6 / S.t.s; if (d < r && d < bd) { bd = d; b = it; } } return b; };
   if (S.modo === 'quitar' && S.hoja === 'pavimento' && S.grietas) { let b = null, bd = 14 / S.t.s; for (const q of S.grietas) for (const [a, c] of q.pts) { const d = Math.hypot(a - x, c - y); if (d < bd) { bd = d; b = q; } } if (b) { S.grietas = S.grietas.filter(q => q !== b); resumenPav(); } return; }
+  if (S.hoja === 'entrenar') {
+    if (S.modo === 'mPoli') { const p = S.trazo ??= []; if (p.length > 2 && Math.hypot(p[0][0] - x, p[0][1] - y) * S.t.s < 9) cerrarPoli(); else p.push([x, y]); }
+    if (S.modo === 'quitar') { const m = S.marcas.filter(m => adentro(m.borde, x, y)).sort((a, b) => area(a.borde) - area(b.borde))[0]; if (m) cambiaMarcas(S.marcas.filter(q => q !== m)); } return; }
   if (S.hoja !== 'contar') return;
   if (S.modo === 'quitar') { const b = cerca(S.items); if (b) { S.items = S.items.filter(i => i !== b); resumen(); } }
   if (S.modo === 'agregar') { const d = S.items.length ? mediana(S.items.map(i => (i.x1 - i.x0 + i.y1 - i.y0) / 2)) : 30 / S.t.s; agregar(x - d / 2, y - d / 2, x + d / 2, y + d / 2); }
   if (S.modo === 'etiquetar' && S.tipoSel) { const b = cerca(S.items); if (b) { if (b.manual && b.tipo === S.tipoSel) { b.manual = false; b.tipo = null; } else { b.manual = true; b.tipo = S.tipoSel; b.pt = null; } listaTipos(); resumen(); } }
 }
 const mediana = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
-function cerrarZona() { const z = []; for (const p of S.dib || []) if (!z.length || Math.hypot(p[0] - z.at(-1)[0], p[1] - z.at(-1)[1]) * S.t.s > 4) z.push(p); S.dib = null; if (z.length < 3) return pista('La zona necesita al menos 3 vértices.', true); S.zona = z; $('borraZona').hidden = false; modo('mover'); if (S.valores) resumenIndice(); if (S.items.length) resumen(); pista(''); }
+const sinRepetir = L => { const z = []; for (const p of L || []) if (!z.length || Math.hypot(p[0] - z.at(-1)[0], p[1] - z.at(-1)[1]) * S.t.s > 4) z.push(p); return z; };
+
+/* ---------- marcas para entrenar ---------- */
+const claveMarcas = () => `tvMarcas:${S.fuente.nombre}:${S.fuente.ancho}x${S.fuente.alto}`;
+function cambiaMarcas(L) { S.hist.push(S.marcas); if (S.hist.length > 60) S.hist.shift(); S.marcas = L; guardaMarcas(); verMarcas(); pintar(); }
+function guardaMarcas() { try { if (S.marcas.length) localStorage[claveMarcas()] = JSON.stringify(S.marcas.map(m => ({ b: m.borde.map(p => p.map(v => +v.toFixed(1))), t: m.tipo, f: m.fondo, o: m.ovalo }))); else delete localStorage[claveMarcas()]; } catch { /* sin espacio: las marcas siguen en memoria */ } }
+function leeMarcas() { try { S.marcas = JSON.parse(localStorage[claveMarcas()] || '[]').map(m => ({ borde: m.b, ...caja(m.b), tipo: m.t || null, fondo: !!m.f, ovalo: !!m.o })); } catch { S.marcas = []; } verMarcas(); }
+function marcar(p, fondo = false) { const L = S.fuente, b = p.map(([x, y]) => [Math.max(0, Math.min(L.ancho, x)), Math.max(0, Math.min(L.alto, y))]); if (area(b) * S.t.s ** 2 < 12) return; cambiaMarcas([...S.marcas, { borde: b, ...caja(b), tipo: fondo ? null : $('tipoMarca').value.trim() || null, fondo }]); if (fondo) document.querySelector('[name=cuales][value=algunos]').checked = true; }
+function cerrarPoli() { const p = sinRepetir(S.trazo); S.trazo = null; if (p.length < 3) { pista('El polígono necesita al menos 3 vértices.', true); return pintar(); } marcar(p); pintar(); }
+function deshacer() { if (S.trazo?.length) { S.trazo.pop(); if (!S.trazo.length) S.trazo = null; } else if (S.hist.length) { S.marcas = S.hist.pop(); guardaMarcas(); verMarcas(); } pintar(); }
+function verMarcas() {
+  const n = S.marcas.filter(m => !m.fondo), f = S.marcas.length - n.length, T = {}; for (const m of n) if (m.tipo) T[m.tipo] = (T[m.tipo] || 0) + 1; const c = S.items.filter(enZona).length, e = S.ejemplos.length;
+  $('nMarcas').textContent = `${nf(n.length)} ${n.length === 1 ? 'elemento marcado' : 'elementos marcados'}${f ? ` y ${f} de fondo` : ''}${Object.keys(T).length ? `: ${Object.entries(T).map(([k, v]) => `${v} ${k}`).join(', ')}` : ''}`;
+  $('deConteo').hidden = !c; $('deConteo').textContent = `Usar los ${nf(c)} del conteo`; $('deEjemplos').hidden = !e; $('deEjemplos').textContent = `Usar los ${e} ejemplos`; $('borraMarcas').hidden = !S.marcas.length; $('tiposMarca').replaceChildren(...Object.keys(T).map(t => new Option(t)));
+}
+const ovalo = i => Array.from({ length: 16 }, (_, k) => { const a = k / 8 * Math.PI; return [(i.x0 + i.x1) / 2 + Math.cos(a) * (i.x1 - i.x0) / 2, (i.y0 + i.y1) / 2 + Math.sin(a) * (i.y1 - i.y0) / 2]; });
+const deCaja = e => [[e.x0, e.y0], [e.x1, e.y0], [e.x1, e.y1], [e.x0, e.y1]];
+const traerMarcas = (L, borde, ov) => cambiaMarcas([...S.marcas, ...L.map(i => ({ borde: borde(i), x0: i.x0, y0: i.y0, x1: i.x1, y1: i.y1, tipo: i.tipo || null, fondo: false, ovalo: ov(i) }))]);
+const usarConteo = () => traerMarcas(S.items.filter(enZona), i => i.borde || ovalo(i), i => !i.borde);
+function irA(h) { document.querySelector(`#pestanas [data-t=${h}]`).click(); }
+function verHerramientas() { document.querySelectorAll('#herramientas [data-en]').forEach(b => b.hidden = !b.dataset.en.split(' ').includes(S.hoja)); }
+
+function cerrarZona() { const z = sinRepetir(S.dib); S.dib = null; if (z.length < 3) return pista('La zona necesita al menos 3 vértices.', true); S.zona = z; $('borraZona').hidden = false; modo('mover'); if (S.valores) resumenIndice(); if (S.items.length) resumen(); pista(''); }
 export const dentro = (z, x, y) => { let r = false; for (let i = 0, j = z.length - 1; i < z.length; j = i++) { const [a, b] = z[i], [c, d] = z[j]; if ((b > y) !== (d > y) && x < (c - a) * (y - b) / (d - b) + a) r = !r; } return r; };
 const enZona = it => !S.zona || dentro(S.zona, (it.x0 + it.x1) / 2, (it.y0 + it.y1) / 2);
 function region() { const f = S.fuente; if (!S.zona) return [0, 0, f.ancho, f.alto]; const X = S.zona.map(p => p[0]), Y = S.zona.map(p => p[1]); return [Math.max(0, Math.min(...X)), Math.max(0, Math.min(...Y)), Math.min(f.ancho, Math.max(...X)), Math.min(f.alto, Math.max(...Y))]; }
@@ -162,10 +194,10 @@ function areaPx() { let n = 0; for (const v of mascara()) n += v; return n * (S.
 const metodo = () => document.querySelector('[name=met]:checked').value;
 function verMetodo() { const m = metodo(); $('cajaDiam').hidden = m !== 'plantas'; $('cajaEjemplos').hidden = m !== 'ejemplos'; document.querySelectorAll('#propios .acciones').forEach(d => d.hidden = d.dataset.de !== m); if (S.modo === 'ejemplo' && m !== 'ejemplos') modo('mover'); }
 const contar = () => tarea(async () => {
-  const m = metodo(), s = $('umbral').value / 100, f = S.fuente, op = { cancelado: () => S.cancel, avance }, propio = S.propios.find(x => m === `propio:${x.id}`); let it, tipos = []; modo('mover');
+  const m = metodo(), s = $('umbral').value / 100, f = S.fuente, op = { cancelado: () => S.cancel, avance }, propio = await obtener(m); let it, tipos = []; modo('mover');
   if (propio) {
     if (f.nb < 3) throw new Error('Este modelo necesita una imagen a color.'); const g = gsd(), op2 = { gsd: g, ...op };
-    const r = propio.archivo ? await detectar(f, S.rgb, region(), { ...propio, iou: 0.45 }, { ...op2, umbral: 0.02 + 0.56 * (1 - s) }) : await detectarPropio(f, S.rgb, region(), propio, { ...op2, umbral: 0.05 + 0.5 * (1 - s) });
+    const r = propio.archivo ? await detectar(f, S.rgb, region(), { ...propio, iou: 0.45 }, { ...op2, umbral: 0.02 + 0.56 * (1 - s) }) : await detectarPropio(f, S.rgb, region(), propio, { ...op2, umbral: propio.forma === 'contorno' ? 0.8 - 0.6 * s : 0.05 + 0.5 * (1 - s) });
     if (r.cancelado) return; it = r.items; S.que = propio.clases.length > 1 ? 'objetos' : propio.clases[0]; if (propio.clases.length > 1) tipos = propio.clases;
   } else if (MODELOS[m]) {
     if (f.nb < 3) throw new Error('Este modelo necesita una imagen a color.'); const g = gsd(), M = MODELOS[m]; if (g > 0.4) pista(`Con ${nf(g * 100)} cm por píxel el modelo pierde precisión; trabaja mejor a 10 cm o menos.`, true);
@@ -176,7 +208,7 @@ const contar = () => tarea(async () => {
     it = await contarManchas(f, region(), d, (B, i) => v(B, i) > u, op); S.que = 'plantas';
   } else {
     if (S.ejemplos.length < 3) throw new Error('Marca al menos 3 ejemplos del objeto que buscas.'); it = await porEjemplos(s, op); S.que = 'objetos'; }
-  if (S.cancel) return; S.items = it.filter(enZona).map(({ c, ...i }) => ({ ...i, tipo: tipos[c] ?? null })); S.tipos = [...new Set(S.items.map(i => i.tipo).filter(Boolean))].slice(0, COLORES.length - 1).map((nombre, i) => ({ nombre, color: COLORES[i + 1] })); S.contado = m; $('partir').value = propio && !propio.archivo ? m : BASES[m] ? m : 'general'; $('nombreModelo').value = propio && !propio.archivo ? propio.nombre : ''; listaTipos(); resumen(); $('resConteo').scrollIntoView({ block: 'nearest' }); if (!S.items.length) pista('No se encontró nada con estos ajustes. Sube la sensibilidad o revisa el tamaño de píxel.', true);
+  if (S.cancel) return; S.items = it.filter(enZona).map(({ c, ...i }) => ({ ...i, ...(i.borde ? { copa: i.borde } : {}), tipo: tipos[c] ?? null })); S.tipos = [...new Set(S.items.map(i => i.tipo).filter(Boolean))].slice(0, COLORES.length - 1).map((nombre, i) => ({ nombre, color: COLORES[i + 1] })); S.desde = [propio && !propio.archivo ? m : BASES[m] ? m : 'general', propio && !propio.archivo ? propio.nombre : '']; listaTipos(); resumen(); $('resConteo').scrollIntoView({ block: 'nearest' }); if (!S.items.length) pista('No se encontró nada con estos ajustes. Sube la sensibilidad o revisa el tamaño de píxel.', true);
 });
 // Qué tan verde es un píxel (NDVI con infrarrojo; exceso de verde con cámara normal) y desde qué valor se toma como vegetación
 function verdor(s = 0.5) {
@@ -199,7 +231,7 @@ async function porEjemplos(s, op) {
 }
 function resumen() {
   const L = S.items, g = parseFloat($('gsd').value) / 100; $('resConteo').hidden = false; $('total').textContent = nf(L.length); $('queSon').textContent = S.que; let t = '';
-  if (g && L.length) { const ar = areaPx() * g * g, d = L.map(i => (i.x1 - i.x0 + i.y1 - i.y0) / 2 * g); t = `${nf(L.length / ar * 10000, 1)} por hectárea en ${superficie(ar)}. Diámetro mediano: ${nf(mediana(d), 2)} m.`; } $('detalle').textContent = t;
+  if (g && L.length) { const ar = areaPx() * g * g, d = L.map(i => (i.x1 - i.x0 + i.y1 - i.y0) / 2 * g); t = `${nf(L.length / ar * 10000, 1)} por hectárea en ${superficie(ar)}. ${L.some(i => i.borde) ? `Área mediana: ${superficie(mediana(L.filter(i => i.borde).map(i => area(i.borde))) * g * g)}` : `Diámetro mediano: ${nf(mediana(d), 2)} m`}.`; } $('detalle').textContent = t;
   const M = L.filter(i => i.areaCopa !== undefined && enZona(i)), si = M.filter(i => i.copa); $('resCopas').textContent = !M.length ? '' : !si.length ? 'No se distinguió vegetación en los objetos contados.' : `Área de copa: ${g ? `${superficie(si.reduce((q, i) => q + i.areaCopa, 0) * g * g)} en total, ${nf(mediana(si.map(i => i.areaCopa)) * g * g, 2)} m² por planta (mediana). ` : ''}Cubre ${nf(si.reduce((q, i) => q + i.areaCopa, 0) / areaPx() * 100, 1)} % de la superficie.${M.length > si.length ? ` En ${M.length - si.length} no se distinguió la copa.` : ''}`; botones(); listaTipos(); pintar();
 }
 
@@ -207,34 +239,44 @@ function resumen() {
 const fecha = t => new Date(t).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
 const nuevoId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 function descripcion(m) {
-  if (m.archivo) return `Modelo externo, ${m.clases.length > 1 ? `${m.clases.length} clases` : m.clases[0]}`; const n = m.fotos.reduce((s, f) => s + f.objetos, 0);
+  if (!m.clases) return `${nf(m.peso / 1e6, 1)} MB, se descarga al usarlo`; if (m.archivo) return `Modelo externo, ${m.clases.length > 1 ? `${m.clases.length} clases` : m.clases[0]}`; const n = m.fotos.reduce((s, f) => s + f.objetos, 0);
   return `${nf(n)} ejemplos de ${m.fotos.length} ${m.fotos.length === 1 ? 'imagen' : 'imágenes'}${m.clases.length > 1 ? `: ${m.clases.join(', ')}` : ''}. ${fecha(m.fecha)}`;
 }
-async function listaModelos(elige) {
-  try { S.propios = await listar(); } catch { S.propios = []; } const act = elige ? `propio:${elige}` : metodo();
-  $('propios').replaceChildren(...S.propios.map(m => {
+// Modelo elegido por su valor en la lista; los del repositorio se descargan la primera vez
+async function obtener(v) {
+  const l = S.propios.find(x => v === `propio:${x.id}`), e = !l && S.repo.find(x => v === `propio:${x.id}`); if (!e) return l; avance(`Descargando ${e.nombre}…`);
+  const { modelo, muestras } = await importar(await traer(e)); Object.assign(modelo, { id: e.id, repo: e.archivo }); try { await guardar(modelo, muestras); } catch { /* sin espacio: se usa en memoria */ } e.muestras = muestras; S.propios.push(modelo); await listaModelos(null, true); return modelo;
+}
+async function verRepositorio() { const { lista, fresca } = await catalogo(); S.repo = lista; if (fresca) for (const m of await listar().catch(() => [])) if (m.repo && !lista.some(e => e.id === m.id)) await borrar(m.id); await listaModelos(); }
+async function listaModelos(elige, memoria) {
+  if (!memoria) try { S.propios = await listar(); } catch { S.propios = []; } const act = elige ? `propio:${elige}` : metodo();
+  const fila = m => {
     const v = `propio:${m.id}`, l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span'), b = document.createElement('b'), t = document.createElement('small'), d = document.createElement('div'), caja = document.createElement('div');
     Object.assign(r, { type: 'radio', name: 'met', value: v, checked: v === act }); r.onchange = verMetodo; b.textContent = m.nombre; t.textContent = descripcion(m); s.append(b, t); l.append(r, s); d.className = 'fila acciones'; d.dataset.de = v;
-    if (m.archivo) { const q = document.createElement('label'), i = document.createElement('input'); q.textContent = 'cm por píxel del modelo '; Object.assign(i, { type: 'number', min: 0.1, step: 'any', value: +(m.gsd * 100).toFixed(3) }); i.onchange = async () => { if (i.value > 0) { m.gsd = i.value / 100; await guardar(m); } }; q.append(i); d.append(q); }
-    const e = document.createElement('button'), x = document.createElement('button'); e.className = x.className = 'boton'; e.type = x.type = 'button'; e.textContent = 'Descargar'; e.onclick = async () => (m.archivo ? descargar(`${limpio(m.nombre)}.onnx`, m.archivo) : descargar(`${limpio(m.nombre)}.tvmodelo`, exportar(m, await muestrasDe(m.id))));
+    if (m.archivo && m.clases) { const q = document.createElement('label'), i = document.createElement('input'); q.textContent = 'cm por píxel del modelo '; Object.assign(i, { type: 'number', min: 0.1, step: 'any', value: +(m.gsd * 100).toFixed(3) }); i.onchange = async () => { if (i.value > 0) { m.gsd = i.value / 100; await guardar(m); } }; q.append(i); d.append(q); }
+    const bajar = async () => descargar(`${limpio(m.nombre)}.tvmodelo`, await exportar(m, await muestrasDe(m.id))), e = document.createElement('button'), u = document.createElement('button'), x = document.createElement('button'); e.className = u.className = x.className = 'boton'; e.type = u.type = x.type = 'button'; u.textContent = 'Subir al repositorio'; u.onclick = async () => { window.open(paginaSubir, '_blank', 'noopener'); await bajar(); pista(`Se descargó ${limpio(m.nombre)}.tvmodelo. Arrástralo a la página de GitHub que se abrió y toca Commit changes. En un par de minutos, recarga TerraVista y aparecerá para todos.`); }; e.textContent = 'Descargar'; e.onclick = async () => bajar();
     x.textContent = 'Borrar'; x.onclick = async () => { if (!x.dataset.si) { x.dataset.si = 1; x.textContent = '¿Borrar? Toca otra vez'; setTimeout(() => { delete x.dataset.si; x.textContent = 'Borrar'; }, 4000); return; } await borrar(m.id); if (metodo() === v) document.querySelector('[name=met][value=arboles]').checked = true; await listaModelos(); };
-    d.append(e, x); caja.append(l, d); return caja; }));
-  $('tusModelos').hidden = !S.propios.length; const p = $('partir').value;
-  $('partir').replaceChildren(...Object.entries(BASES).map(([k, b]) => new Option(b.nombre, k)), ...S.propios.filter(m => !m.archivo).map(m => new Option(`Seguir entrenando: ${m.nombre}`, `propio:${m.id}`))); $('partir').value = p || 'arboles'; if ($('partir').selectedIndex < 0) $('partir').value = 'general'; verMetodo();
+    if (!m.repo && m.clases) d.append(e, u, x); else if (m.clases) d.append(e); caja.append(l, d); return caja; };
+  $('repo').replaceChildren(...S.repo.map(r => fila(S.propios.find(m => m.id === r.id) || r))); $('propios').replaceChildren(...S.propios.filter(m => !m.repo).map(fila)); $('delRepo').hidden = !S.repo.length;
+  $('tusModelos').hidden = !S.propios.some(m => !m.repo); const p = $('partir').value;
+  $('partir').replaceChildren(...Object.entries(BASES).map(([k, b]) => new Option(b.nombre, k)), ...[...S.propios.filter(m => !m.repo), ...S.repo.map(r => S.propios.find(m => m.id === r.id) || r)].filter(m => (m.clases ? !m.archivo : /tvmodelo$/i.test(m.archivo))).map(m => new Option(`Seguir entrenando: ${m.nombre}`, `propio:${m.id}`))); $('partir').value = p || 'general'; if ($('partir').selectedIndex < 0) $('partir').value = 'general'; verMetodo();
 }
 async function cargarModelos(lista) {
   try { let ult; for (const a of lista) { const { modelo, muestras } = await importar(a); modelo.id = ult = nuevoId(); await guardar(modelo, muestras); } await listaModelos(ult); pista('Modelo cargado. Ya aparece en la lista.'); } catch (e) { pista(e.message, true); }
 }
+const suyas = async m => { const s = await muestrasDe(m.id); return s.length ? s : S.repo.find(e => e.id === m.id)?.muestras || []; };
 const entrenarAqui = () => tarea(async () => {
   const f = S.fuente, nota = $('notaEntreno'); nota.textContent = ''; if (f.nb < 3) throw new Error('Para entrenar hace falta una imagen a color.');
-  const L = S.items.filter(enZona), g = gsd(), p = $('partir').value, previo = S.propios.find(m => `propio:${m.id}` === p), nombre = $('nombreModelo').value.trim() || previo?.nombre; if (L.length < 8) throw new Error(`Hay ${L.length} objetos marcados y se necesitan al menos 8. Agrega los que falten con la herramienta Agregar.`);
+  if (S.trazo) cerrarPoli(); const L = S.marcas.filter(m => !m.fondo && enZona(m)), fondo = S.marcas.filter(m => m.fondo).map(m => m.borde), parcial = document.querySelector('[name=cuales]:checked').value === 'algunos', p = $('partir').value;
+  if (L.length < 5) throw new Error(`Hay ${L.length} elementos marcados${S.zona ? ' dentro de la zona' : ''} y se necesitan al menos 5.`); if (parcial && !fondo.length) throw new Error('Como marcaste solo algunos, usa Fondo para encerrar al menos una parte donde no haya ninguno.');
+  const previo = await obtener(p), nombre = $('nombreModelo').value.trim() || previo?.nombre, g = gsd();
   if (!nombre) { $('nombreModelo').focus(); throw new Error('Escribe un nombre para tu modelo.'); }
-  const conTipo = L.some(i => i.tipo), sin = L.filter(i => !i.tipo).length; if (conTipo && sin) throw new Error(`Faltan ${sin} objetos por asignar a un tipo. Etiquétalos o usa Clasificar el resto.`);
+  const conTipo = L.some(i => i.tipo), sin = L.filter(i => !i.tipo).length; if (conTipo && sin) throw new Error(`${sin} elementos no tienen tipo y los demás sí. Quítalos y márcalos de nuevo con su tipo, o deja todos sin tipo.`);
   const suyo = i => i.tipo || (previo?.clases.length === 1 ? previo.clases[0] : nombre), clases = [...new Set([...(previo?.clases || []), ...L.map(suyo)])]; modo('mover');
-  const r = await entrenarModelo(f, S.rgb, region(), { items: L.map(i => ({ x0: i.x0, y0: i.y0, x1: i.x1, y1: i.y1, c: clases.indexOf(suyo(i)) })), clases, base: previo?.base || p, previo, muestras: previo ? await muestrasDe(previo.id) : [], gsd: g, enZona: (x, y) => x >= 0 && y >= 0 && x < f.ancho && y < f.alto && (!S.zona || dentro(S.zona, x, y)), cancelado: () => S.cancel, avance });
-  if (!r) return; const igual = previo && previo.nombre === nombre, m = { id: igual ? previo.id : nuevoId(), nombre, base: previo?.base || p, clases, cabeza: r.cabeza, gsd: r.gsd, fecha: Date.now(), fotos: [...(previo?.fotos || []), { nombre: f.nombre, objetos: L.length }], prueba: r.prueba };
-  avance('Guardando tu modelo…'); await guardar(m, [r.muestras]); await listaModelos(m.id); $('nombreModelo').value = nombre; $('partir').value = `propio:${m.id}`; const q = r.prueba, dice = c => `encontró ${c.ok} de ${c.reales} y marcó ${c.sobran} de más`;
-  nota.textContent = q ? `Guardado. Prueba con ${q.reales} objetos que no usó para aprender: ${dice(q)}.${q.antes ? ` ${previo ? 'Tu versión anterior' : 'El modelo original'} ${dice(q.antes)}.` : ''}${q.antes && q.f1 < q.antes.f1 - 0.02 ? ' En esta prueba no mejoró: corrige otra imagen y sigue entrenando.' : ''}` : 'Guardado. Con 20 objetos o más también se mide su acierto.';
+  const r = await entrenarModelo(f, S.rgb, region(), { items: L.map(i => ({ x0: i.x0, y0: i.y0, x1: i.x1, y1: i.y1, ...(i.ovalo ? {} : { borde: i.borde }), c: clases.indexOf(suyo(i)) })), clases, base: previo?.base || p, previo, muestras: previo ? await suyas(previo) : [], parcial, fondo, gsd: g, enZona: (x, y) => x >= 0 && y >= 0 && x < f.ancho && y < f.alto && (!S.zona || dentro(S.zona, x, y)), cancelado: () => S.cancel, avance });
+  if (!r) return; const igual = previo && !previo.repo && previo.nombre === nombre, m = { id: igual ? previo.id : nuevoId(), nombre, base: previo?.base || p, clases, cabeza: r.cabeza, gsd: r.gsd, forma: r.forma, areaMin: r.areaMin, fecha: Date.now(), fotos: [...(previo?.fotos || []), { nombre: f.nombre, objetos: L.length }], prueba: r.prueba };
+  avance('Guardando tu modelo…'); await guardar(m, [r.muestras]); await listaModelos(m.id); $('nombreModelo').value = nombre; $('partir').value = `propio:${m.id}`; $('contarCon').hidden = false; $('contarCon').onclick = () => { irA('contar'); document.querySelector(`[name=met][value="propio:${m.id}"]`).checked = true; verMetodo(); contar(); }; const q = r.prueba, dice = c => `encontró ${c.ok} de ${c.reales} y marcó ${c.sobran} de más`;
+  nota.textContent = q ? `Guardado. Prueba con ${q.reales} objetos que no usó para aprender: ${dice(q)}.${q.antes ? ` ${previo ? 'Tu versión anterior' : 'El modelo original'} ${dice(q.antes)}.` : ''}${q.antes && q.f1 < q.antes.f1 - 0.02 ? ' En esta prueba no mejoró: marca otra imagen y sigue entrenando.' : ''}` : 'Guardado. Cuenta con él para revisar cómo quedó. Con 20 elementos o más también se mide su acierto.';
 });
 
 /* ---------- tipos ---------- */
@@ -330,14 +372,14 @@ function resumenPav() {
 const limpio = t => t.replace(/[^\p{L}\p{N}_-]+/gu, '_');
 const base = () => S.fuente.nombre.replace(/\.[^.]+$/, '');
 function filas() { const g = parseFloat($('gsd').value) / 100 || null, geo = S.fuente.geo, id = S.indice?.id;
-  return S.items.map((it, i) => { const x = (it.x0 + it.x1) / 2, y = (it.y0 + it.y1) / 2, o = { id: i + 1, clase: S.que, tipo: it.tipo || '', x_px: +x.toFixed(1), y_px: +y.toFixed(1) }; if (geo) { const [a, b] = geo.xy(x, y); o.este = +a.toFixed(geo.geografico ? 8 : 3); o.norte = +b.toFixed(geo.geografico ? 8 : 3); const l = geo.lonlat(x, y); if (l) { o.lon = +l[0].toFixed(8); o.lat = +l[1].toFixed(8); } } if (g) o.diametro_m = +((it.x1 - it.x0 + it.y1 - it.y0) / 2 * g).toFixed(3); if (it.areaCopa !== undefined && g) o.area_copa_m2 = +(it.areaCopa * g * g).toFixed(3); else if (g && S.items.some(q => q.areaCopa !== undefined)) o.area_copa_m2 = ''; o.confianza = it.p == null ? '' : +it.p.toFixed(3); o.origen = it.aMano ? 'manual' : 'automatico'; if (id) o[id] = (v => (v === null ? '' : +v.toFixed(4)))(indiceDe(it)); return o; }); }
+  return S.items.map((it, i) => { const x = (it.x0 + it.x1) / 2, y = (it.y0 + it.y1) / 2, o = { id: i + 1, clase: S.que, tipo: it.tipo || '', x_px: +x.toFixed(1), y_px: +y.toFixed(1) }; if (geo) { const [a, b] = geo.xy(x, y); o.este = +a.toFixed(geo.geografico ? 8 : 3); o.norte = +b.toFixed(geo.geografico ? 8 : 3); const l = geo.lonlat(x, y); if (l) { o.lon = +l[0].toFixed(8); o.lat = +l[1].toFixed(8); } } if (g) o.diametro_m = +((it.x1 - it.x0 + it.y1 - it.y0) / 2 * g).toFixed(3); if (g && S.items.some(q => q.borde)) o.area_m2 = it.borde ? +(area(it.borde) * g * g).toFixed(2) : ''; if (it.areaCopa !== undefined && g) o.area_copa_m2 = +(it.areaCopa * g * g).toFixed(3); else if (g && S.items.some(q => q.areaCopa !== undefined)) o.area_copa_m2 = ''; o.confianza = it.p == null ? '' : +it.p.toFixed(3); o.origen = it.aMano ? 'manual' : 'automatico'; if (id) o[id] = (v => (v === null ? '' : +v.toFixed(4)))(indiceDe(it)); return o; }); }
 async function png(nombre) { const f = S.fuente, k = Math.min(1, 3000 / Math.max(f.ancho, f.alto)), c = new OffscreenCanvas(1, 1), p = S.parche; S.parche = null; dibujar(c.getContext('2d'), Math.round(f.ancho * k), Math.round(f.alto * k), { s: k, x: 0, y: 0 }, 1, c); S.parche = p; descargar(nombre, await c.convertToBlob({ type: 'image/png' })); }
 
 /* ---------- eventos ---------- */
 $('archivo').onchange = e => { abrir(e.target.files); e.target.value = ''; }; $('lista').onchange = e => tarea(() => abrirUno(S.archivos[+e.target.value]));
 $('ejemplo').onchange = async e => { const u = e.target.value; e.target.value = ''; if (!u) return; try { avance('Descargando ejemplo…'); const r = await fetch(u); if (!r.ok) throw new Error('No se pudo descargar el ejemplo.'); await abrir([new File([await r.blob()], u.split('/').pop())]); if (u.includes('bosque')) { S.fuente.gsd = 0.1; ficha(); } } catch (x) { avance(); pista(x.message, true); } };
 const M = document.querySelector('main'); addEventListener('dragover', e => { e.preventDefault(); M.classList.add('arrastre'); }); addEventListener('dragleave', e => { if (!e.relatedTarget) M.classList.remove('arrastre'); }); addEventListener('drop', e => { e.preventDefault(); M.classList.remove('arrastre'); if (e.dataTransfer.files.length) abrir(e.dataTransfer.files); });
-document.querySelectorAll('#pestanas button').forEach(b => b.onclick = () => { S.hoja = b.dataset.t; document.querySelectorAll('#pestanas button').forEach(x => x.setAttribute('aria-selected', x === b)); document.querySelectorAll('.hoja').forEach(h => h.hidden = h.dataset.h !== S.hoja); if (S.modo !== 'zona') modo('mover'); botones(); pintar(); });
+document.querySelectorAll('#pestanas button').forEach(b => b.onclick = () => { S.hoja = b.dataset.t; document.querySelectorAll('#pestanas button').forEach(x => x.setAttribute('aria-selected', x === b)); document.querySelectorAll('.hoja').forEach(h => h.hidden = h.dataset.h !== S.hoja); modo('mover'); verHerramientas(); if (S.hoja === 'entrenar') verMarcas(); botones(); pintar(); });
 document.querySelectorAll('#herramientas [data-m]').forEach(b => b.onclick = () => modo(b.dataset.m)); $('ajustar').onclick = ajustar; $('borraZona').onclick = () => { S.zona = null; $('borraZona').hidden = true; if (S.valores) resumenIndice(); if (S.items.length) resumen(); pintar(); };
 document.querySelectorAll('[name=met]').forEach(r => r.onchange = verMetodo); $('umbral').oninput = () => $('umbralV').textContent = `${$('umbral').value} %`; $('umbral').oninput();
 $('contar').onclick = contar; $('cancelar').onclick = $('cancelar2').onclick = () => { S.cancel = true; }; $('marcar').onclick = () => { S.ejemplos = []; $('nEj').textContent = '0 marcados'; modo('ejemplo'); };
@@ -347,7 +389,7 @@ $('paletaF').onchange = () => { if (S.indice?.propia) { S.indice.paleta = $('pal
 $('guardarF').onclick = () => { const nombre = $('nombreF').value.trim(), texto = $('formula').value.trim(); if (!nombre || !texto) { $('errorF').textContent = 'Para guardarla escribe la fórmula y un nombre.'; return; } localStorage.tvFormulas = JSON.stringify([...guardadas().filter(g => g.nombre !== nombre), { nombre, texto }]); $('errorF').textContent = ''; listaCapas(); $('guardadas').value = guardadas().length - 1; };
 $('guardadas').onchange = e => { const g = guardadas()[e.target.value]; if (g) { $('nombreF').value = g.nombre; $('formula').value = g.texto; } }; $('borrarF').onclick = () => { const i = $('guardadas').value; if (i === '') return; localStorage.tvFormulas = JSON.stringify(guardadas().filter((_, k) => k !== +i)); listaCapas(); };
 $('combinar').onclick = () => tarea(() => combinar(S.archivos)); $('mas').onchange = e => { const n = [...e.target.files]; e.target.value = ''; if (n.length) capas(n); }; $('alinear').onclick = () => tarea(alinear); $('indice').onchange = verIndice; $('rmin').onchange = $('rmax').onchange = () => { pintaIndice(); resumenIndice(); }; $('opac').oninput = pintar;
-$('entrenar').onclick = entrenarAqui; $('copas').onclick = copas; $('archModelo').onchange = e => { const a = [...e.target.files]; e.target.value = ''; if (a.length) cargarModelos(a); };
+$('entrenar').onclick = entrenarAqui; $('deshacer').onclick = deshacer; $('deConteo').onclick = usarConteo; $('deEjemplos').onclick = () => traerMarcas(S.ejemplos, deCaja, () => false); $('borraMarcas').onclick = () => { cambiaMarcas([]); pista('Marcas borradas. Deshacer las recupera.'); }; $('aEntrenar').onclick = () => { if (!S.marcas.length) usarConteo(); if (S.desde) { $('partir').value = S.desde[0]; $('nombreModelo').value = S.desde[1]; } irA('entrenar'); }; $('copas').onclick = copas; $('archModelo').onchange = e => { const a = [...e.target.files]; e.target.value = ''; if (a.length) cargarModelos(a); };
 $('agregarTipo').onclick = agregarTipo; $('nuevoTipo').onkeydown = e => { if (e.key === 'Enter') agregarTipo(); }; $('clasificar').onclick = clasificar; $('grietas').onclick = grietas;
 $('expCsv').onclick = () => { const L = filas(); if (L.length) descargar(`${base()}_conteo.csv`, csv([Object.keys(L[0]), ...L.map(Object.values)]), 'text/csv'); };
 $('expGeo').onclick = () => { if (!S.fuente.geo) return pista('La imagen no tiene georreferencia, así que no hay coordenadas que exportar. Usa el CSV.', true); const L = filas(); descargar(`${base()}_conteo.geojson`, geojson(S.items, S.fuente.geo, (_, i) => L[i]), 'application/geo+json'); };
@@ -355,4 +397,4 @@ $('expTif').onclick = () => { const V = S.vista, f = S.fuente; descargar(`${base
 $('expClases').onclick = () => descargar(`${base()}_${limpio(S.indice.id)}_clases.csv`, csv([['clase', 'desde', 'hasta', 'porcentaje', 'hectareas'], ...S.tabla.map(r => r.map(v => (typeof v === 'number' ? (Number.isFinite(v) ? +v.toFixed(4) : '') : v)))]), 'text/csv');
 $('expPav').onclick = () => { const geo = S.fuente.geo, g = S.gsdPav; descargar(`${base()}_grietas.csv`, csv([['id', 'x', 'y', 'largo', 'ancho_medio', 'unidad'], ...S.grietas.map((q, i) => { const x = (q.x0 + q.x1) / 2, y = (q.y0 + q.y1) / 2, [a, b] = geo ? geo.xy(x, y) : [x, y]; return [i + 1, +a.toFixed(3), +b.toFixed(3), +(q.largo * (g || 1)).toFixed(3), +(q.ancho * (g || 1)).toFixed(4), g ? 'm' : 'px']; })]), 'text/csv'); };
 for (const [i, n] of [['expPng1', 'conteo'], ['expPng2', 'indice'], ['expPng3', 'grietas']]) $(i).onclick = () => png(`${base()}_${n}.png`);
-new ResizeObserver(pintar).observe(cv); verMetodo(); listaIndices(); botones(); listaModelos(); window.TV = S;
+new ResizeObserver(pintar).observe(cv); verMetodo(); listaIndices(); botones(); verHerramientas(); listaModelos().then(verRepositorio); window.TV = S;

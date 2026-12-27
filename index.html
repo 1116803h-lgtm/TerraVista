@@ -34,7 +34,7 @@
     </div>
   </section>
 
-  <nav role="tablist" id="pestanas"><button role="tab" data-t="contar" aria-selected="true">Contar</button><button role="tab" data-t="indices" aria-selected="false">Índices</button><button role="tab" data-t="pavimento" aria-selected="false">Pavimento</button></nav>
+  <nav role="tablist" id="pestanas"><button role="tab" data-t="contar" aria-selected="true">Contar</button><button role="tab" data-t="entrenar" aria-selected="false">Entrenar</button><button role="tab" data-t="indices" aria-selected="false">Índices</button><button role="tab" data-t="pavimento" aria-selected="false">Pavimento</button></nav>
 
   <section class="hoja" data-h="contar">
     <fieldset id="metodo"><legend>¿Qué quieres contar?</legend>
@@ -43,6 +43,7 @@
       <label><input type="radio" name="met" value="vehiculos"><span><b>Vehículos</b><small>Red neuronal entrenada con autos vistos desde arriba</small></span></label>
       <label><input type="radio" name="met" value="plantas"><span><b>Plantas de cultivo</b><small>Separa lo verde del suelo y divide las que se tocan</small></span></label>
       <label><input type="radio" name="met" value="ejemplos"><span><b>Otra cosa, por ejemplos</b><small>Encierra 3 o más objetos y busca los parecidos: aves, pacas, tinacos…</small></span></label>
+      <div id="delRepo" hidden><p class="sub">Modelos del repositorio</p><div id="repo"></div></div>
       <div id="tusModelos" hidden><p class="sub">Tus modelos</p><div id="propios"></div></div></fieldset>
     <input id="archModelo" type="file" multiple accept=".tvmodelo,.onnx" class="oculto"><label for="archModelo" class="enlace">Cargar un modelo desde un archivo</label>
     <div id="cajaDiam"><label for="diam">Diámetro de cada planta (cm)</label><input id="diam" type="number" min="0.5" step="any" value="40"></div>
@@ -56,15 +57,26 @@
         <div class="fila"><input id="nuevoTipo" placeholder="Nombre, p. ej. Mezquite" aria-label="Nombre del tipo"><button id="agregarTipo" class="boton">Agregar</button></div>
         <ul id="tipos"></ul><button id="clasificar" class="boton" disabled>Clasificar el resto</button><p class="nota" id="notaTipos"></p></details>
       <button id="copas" class="boton" disabled title="Dibuja el contorno de cada copa y calcula su superficie">Medir área de copa</button>
+      <button id="aEntrenar" class="boton">Corregir y entrenar con este conteo</button>
       <div class="fila"><button class="boton" id="expCsv">CSV</button><button class="boton" id="expGeo">GeoJSON</button><button class="boton" id="expPng1">Imagen</button></div>
     </div>
-    <details id="cajaEntrenar"><summary>Entrenar un modelo propio</summary>
-      <p class="nota">Corrige el conteo con Agregar y Quitar hasta que no falte ni sobre nada. Si la imagen es grande, dibuja una zona y corrige solo ahí. Si creaste tipos, el modelo aprende a distinguirlos.</p>
-      <label for="nombreModelo">Nombre</label><input id="nombreModelo" placeholder="P. ej. Agave joven" autocomplete="off">
-      <label for="partir">Partir de</label><select id="partir"></select>
-      <div class="fila"><button id="entrenar" class="boton principal" disabled>Entrenar</button><button id="cancelar2" class="boton" hidden>Cancelar</button></div>
-      <p id="notaEntreno" role="status"></p>
-      <p class="nota">El modelo se guarda en este navegador. Descárgalo para respaldarlo o usarlo en otro equipo.</p></details>
+  </section>
+
+  <section class="hoja" data-h="entrenar" hidden>
+    <p>Marca cada elemento en la imagen con las herramientas de arriba. No hace falta contar antes.</p>
+    <table class="ayudas"><tr><td>Recuadro</td><td>arrastra de esquina a esquina</td></tr><tr><td>Polígono</td><td>clic en cada vértice, doble clic para cerrar</td></tr><tr><td>Mano alzada</td><td>traza el contorno sin soltar</td></tr></table>
+    <p id="nMarcas" role="status"></p>
+    <div class="fila envuelve"><button id="deConteo" class="boton" hidden></button><button id="deEjemplos" class="boton" hidden></button><button id="borraMarcas" class="boton" hidden>Borrar todas</button></div>
+    <fieldset id="cuales"><legend>¿Qué marcaste?</legend>
+      <label><input type="radio" name="cuales" value="todos" checked><span>Todos los de la imagen, o los de la zona que dibujé</span></label>
+      <label><input type="radio" name="cuales" value="algunos"><span>Solo algunos<small>Con Fondo, encierra también partes donde no haya ninguno: suelo, caminos, sombras.</small></span></label></fieldset>
+    <label for="nombreModelo">Nombre del modelo</label><input id="nombreModelo" placeholder="P. ej. Macrotúnel" autocomplete="off">
+    <details><summary>Más opciones</summary>
+      <label for="tipoMarca">Tipo de lo que marques enseguida</label><input id="tipoMarca" list="tiposMarca" autocomplete="off" placeholder="Déjalo vacío si todos son iguales"><datalist id="tiposMarca"></datalist>
+      <label for="partir">Partir de</label><select id="partir"></select></details>
+    <div class="fila"><button id="entrenar" class="boton principal" disabled>Entrenar</button><button id="cancelar2" class="boton" hidden>Cancelar</button></div>
+    <p id="notaEntreno" role="status"></p><button id="contarCon" class="boton" hidden>Contar con este modelo</button>
+    <p class="nota">El modelo queda en este navegador, en Contar. Desde ahí puedes descargarlo o subirlo al repositorio para tenerlo siempre disponible.</p>
   </section>
 
   <section class="hoja" data-h="indices" hidden>
@@ -104,7 +116,7 @@
   <canvas id="mapa" tabindex="0" aria-label="Imagen"></canvas>
   <div id="vacio"><h2>Abre una foto de drone o una ortofoto</h2><p>También puedes arrastrarla aquí.</p></div>
   <div id="herramientas" role="toolbar" aria-label="Herramientas" hidden>
-    <button data-m="mover" aria-pressed="true">Mover</button><button data-m="zona" aria-pressed="false">Zona</button><button data-m="agregar" aria-pressed="false">Agregar</button><button data-m="quitar" aria-pressed="false">Quitar</button><button id="borraZona" hidden>Borrar zona</button><button id="ajustar">Ver todo</button></div>
+    <button data-m="mover" aria-pressed="true">Mover</button><button data-m="zona" aria-pressed="false">Zona</button><button data-m="agregar" data-en="contar" aria-pressed="false">Agregar</button><button data-m="mCaja" data-en="entrenar" aria-pressed="false">Recuadro</button><button data-m="mPoli" data-en="entrenar" aria-pressed="false">Polígono</button><button data-m="mMano" data-en="entrenar" aria-pressed="false">Mano alzada</button><button data-m="mFondo" data-en="entrenar" aria-pressed="false">Fondo</button><button data-m="quitar" data-en="contar entrenar pavimento" aria-pressed="false">Quitar</button><button id="deshacer" data-en="entrenar">Deshacer</button><button id="borraZona" hidden>Borrar zona</button><button id="ajustar">Ver todo</button></div>
   <div id="pista" role="status"></div>
   <div id="progreso" hidden><span id="progTxt"></span><progress id="progBar" max="1" value="0"></progress></div>
   <div id="estado"></div>
