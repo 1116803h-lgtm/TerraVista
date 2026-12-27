@@ -1,5 +1,6 @@
-import { FuenteFoto, FuenteTiff, FuenteBandas, asignarBandas, gsdFoto } from './raster.js';
+import { FuenteFoto, FuenteTiff, FuenteJuego, asignarBandas, gsdFoto } from './raster.js';
 import { BANDAS, INDICES, calcular, percentiles, estadistica, clasesDe, tabla, degradado } from './indices.js';
+import { compilar } from './formula.js';
 import { MODELOS, detectar } from './detectar.js';
 import { contarManchas, modeloColor, otsu } from './manchas.js';
 import { buscarGrietas } from './grietas.js';
@@ -34,15 +35,16 @@ const esTiff = a => /\.tiff?$/i.test(a.name);
 async function abrir(lista) {
   const a = [...lista].filter(f => /\.(tiff?|jpe?g|png|webp)$/i.test(f.name)); if (!a.length) return pista('Formato no compatible. Usa JPG, PNG o TIFF.', true);
   await tarea(async () => {
-    pista(''); avance('Abriendo…'); const tifs = a.filter(esTiff); const avisos = [];
-    if (tifs.length > 1) {
-      const pr = await Promise.all(tifs.map(t => FuenteTiff.abrir(t)));
-      if (pr.every(f => f.nb === 1)) { S.archivos = []; $('lista').hidden = true; await usar(await FuenteBandas.abrir(tifs, t => avisos.push(t)));
-        if (!S.fuente.geo) await alinear(); if (avisos.length) pista([...new Set(avisos)].join(' '), true); return; }
-    }
-    S.archivos = a; $('lista').hidden = a.length < 2; $('lista').replaceChildren(...a.map((f, i) => new Option(f.name, i))); await abrirUno(a[0]);
+    pista(''); avance('Abriendo…'); $('combinar').hidden = true; const tifs = a.filter(esTiff);
+    if (a.length > 1 && tifs.length) { const pr = await Promise.all(tifs.map(t => FuenteTiff.abrir(t))); if (pr.some(f => f.nb === 1)) return combinar(a); }
+    S.archivos = a; $('lista').hidden = a.length < 2; $('lista').replaceChildren(...a.map((f, i) => new Option(f.name, i))); await abrirUno(a[0]); $('combinar').hidden = a.length < 2;
   });
 }
+async function combinar(a) {
+  avance('Combinando capas…'); const av = [], f = await FuenteJuego.abrir(a, t => av.push(t)); S.archivos = a; $('lista').hidden = $('combinar').hidden = true; await usar(f);
+  if (!f.geo) await alinear(); if (av.length) pista([$('pista').textContent, ...new Set(av)].filter(Boolean).join(' '), true);
+}
+const capas = nuevas => tarea(async () => { const act = S.fuente?.partes ? S.archivos : S.fuente ? [S.archivos[+$('lista').value || 0]] : []; await combinar([...act.filter(x => ![...nuevas].some(n => n.name === x.name && n.size === x.size)), ...nuevas]); });
 const abrirUno = async a => usar(esTiff(a) ? await FuenteTiff.abrir(a) : await FuenteFoto.abrir(a));
 
 async function usar(f) {
@@ -54,13 +56,13 @@ async function usar(f) {
 async function leerVista() {
   const f = S.fuente, k = Math.min(1, 2400 / Math.max(f.ancho, f.alto)), w = Math.max(1, Math.round(f.ancho * k)), h = Math.max(1, Math.round(f.alto * k));
   avance('Leyendo la imagen…'); S.vista = await f.leer(0, 0, f.ancho, f.alto, w, h, x => avance('Leyendo la imagen…', x));
-  const mx = Math.max(...S.vista.bandas.map(b => percentiles(b, [0.995])[0]).filter(Number.isFinite));
-  $('escala').value = f.calibrado || mx <= 2 ? 1 : f.tipo === 'uint8' ? 255 : mx <= 12000 ? 10000 : mx <= 40000 ? 32768 : 65535;
+  const tb = i => (f.tipos ? f.tipos[i] : f.tipo), mx = Math.max(0, ...S.vista.bandas.filter((_, i) => tb(i) !== 'uint8').map(b => percentiles(b, [0.995])[0]).filter(Number.isFinite));
+  $('escala').value = f.calibrado ? 1 : !mx ? 255 : mx <= 2 ? 1 : mx <= 12000 ? 10000 : mx <= 40000 ? 32768 : 65535;
   rgbBase();
 }
 function rgbBase() {
-  const R = S.roles, f = S.fuente, r = R.R ?? R.N ?? 0, g = R.G ?? R.R ?? 0, b = R.B ?? R.G ?? r, V = S.vista.bandas, I = [r, g, b];
-  let lo = [0, 0, 0], hi = [255, 255, 255]; if (f.tipo !== 'uint8') { const p = I.map(i => percentiles(V[i], [0.01, 0.99])); lo = p.map(q => q[0]); hi = p.map(q => q[1]); }
+  const f = S.fuente, R = f.rolesRGB || S.roles, r = R.R ?? R.N ?? 0, g = R.G ?? R.R ?? 0, b = R.B ?? R.G ?? r, V = S.vista.bandas, I = [r, g, b];
+  let lo = [0, 0, 0], hi = [255, 255, 255]; if (!I.every(i => (f.tipos ? f.tipos[i] : f.tipo) === 'uint8')) { const p = I.map(i => percentiles(V[i], [0.01, 0.99])); lo = p.map(q => q[0]); hi = p.map(q => q[1]); }
   S.rgb = { r, g, b, lo, hi }; S.base = aCanvas(S.vista, S.rgb); S.parche = null;
 }
 function aCanvas({ w, h, bandas }, { r, g, b, lo, hi }) {
@@ -72,12 +74,12 @@ function ficha() {
   const f = S.fuente, filas = [['Archivo', f.nombre], ['Tamaño', `${nf(f.ancho)} × ${nf(f.alto)} px`]];
   if (f.geo) filas.push(['Coordenadas', f.geo.epsg ? `EPSG:${f.geo.epsg}` : 'Sistema sin código EPSG']);
   if (f.altura) filas.push(['Altura de vuelo', `${nf(f.altura, 1)} m`]); if (f.gsd) filas.push(['Cobertura', superficie(f.ancho * f.alto * f.gsd ** 2)]);
-  if (f.partes) filas.push(['Calibración', f.calibrado ? 'Sensor solar DJI' : 'Sin calibrar']);
+  if (f.partes) filas.push(['Capas', `${f.nb} de ${f.partes.length} imágenes`], ['Calibración', f.calibrado ? 'Sensor solar DJI' : 'Sin calibrar']);
   $('datos').replaceChildren(...filas.flatMap(([a, b]) => { const t = document.createElement('dt'), d = document.createElement('dd'); t.textContent = a; d.textContent = b; return [t, d]; }));
   $('gsd').value = f.gsd ? +(f.gsd * 100).toFixed(3) : ''; $('gsd').disabled = f.gsdOrigen === 'geo'; $('cajaGsd').querySelector('details').hidden = f.gsdOrigen === 'geo'; $('cajaGsd').querySelector('details').open = !f.gsd;
-  if (f.altura) $('altura').value = f.altura; if (f.f35) $('focal').value = f.f35; $('alinear').hidden = !f.partes || !!f.geo; $('ficha').hidden = false;
+  if (f.altura) $('altura').value = f.altura; if (f.f35) $('focal').value = f.f35; $('alinear').hidden = !f.partes || !!f.geo; $('ficha').hidden = false; $('cajaMas').hidden = false;
   $('bandas').replaceChildren(...Object.entries(BANDAS).flatMap(([k, n]) => { const l = document.createElement('label'), s = document.createElement('select'); l.textContent = n; l.htmlFor = s.id = 'b' + k;
-    s.append(new Option('No hay', ''), ...Array.from({ length: f.nb }, (_, i) => new Option(f.nombres[i] || `Banda ${i + 1}`, i))); s.value = S.roles[k] ?? ''; s.onchange = () => { if (s.value === '') delete S.roles[k]; else S.roles[k] = +s.value; S.seguro = true; $('avisoBandas').textContent = ''; rgbBase(); listaIndices(); if (S.indice) verIndice(); pintar(); }; return [l, s]; }));
+    s.append(new Option('No hay', ''), ...Array.from({ length: f.nb }, (_, i) => new Option(f.nombres[i] || `Banda ${i + 1}`, i))); s.value = S.roles[k] ?? ''; s.onchange = () => { if (s.value === '') delete S.roles[k]; else S.roles[k] = +s.value; S.seguro = true; $('avisoBandas').textContent = ''; rgbBase(); listaIndices(); rehacer(); pintar(); }; return [l, s]; }));
   $('avisoBandas').textContent = S.seguro ? '' : '— verifica el orden'; $('cajaBandas').open = !S.seguro; avisoPav();
 }
 const superficie = m2 => (m2 >= 10000 ? `${nf(m2 / 10000, 2)} ha` : `${nf(m2, 1)} m²`);
@@ -199,16 +201,49 @@ const clasificar = () => tarea(async () => {
 });
 
 /* ---------- índices ---------- */
+function rehacer() { if (S.indice?.propia) calcularFormula(); else if (S.indice) verIndice(); }
 function listaIndices() {
+  listaCapas();
   const gr = {}; for (const i of INDICES) (gr[i.grupo] ??= []).push(i); const a = $('indice').value;
-  $('indice').replaceChildren(new Option('Elige un índice…', ''), ...Object.entries(gr).map(([g, L]) => { const o = document.createElement('optgroup'); o.label = g; o.append(...L.map(i => { const p = new Option(`${i.id} — ${i.nombre}`, i.id); p.disabled = !i.usa.every(b => S.roles[b] !== undefined); return p; })); return o; })); $('indice').value = a; if ($('indice').selectedIndex < 0) $('indice').value = '';
-  const no = INDICES.filter(i => !i.usa.every(b => S.roles[b] !== undefined)), fb = [...new Set(no.flatMap(i => i.usa.filter(b => S.roles[b] === undefined)))]; $('faltan').textContent = S.fuente && no.length ? `${no.length} índices no están disponibles porque la imagen no tiene estas bandas: ${fb.map(b => BANDAS[b].toLowerCase()).join(', ')}.` : '';
+  $('indice').replaceChildren(new Option('Elige un índice…', ''), ...Object.entries(gr).map(([g, L]) => { const o = document.createElement('optgroup'); o.label = g; o.append(...L.map(i => { const p = new Option(`${i.id} — ${i.nombre}`, i.id); p.disabled = !rolesDe(i); return p; })); return o; })); $('indice').value = a; if ($('indice').selectedIndex < 0) $('indice').value = '';
+  const no = INDICES.filter(i => !rolesDe(i)), fb = [...new Set(no.flatMap(i => i.usa.filter(b => S.roles[b] === undefined)))]; $('faltan').textContent = S.fuente && no.length ? `${no.length} índices no están disponibles porque la imagen no tiene estas bandas: ${fb.map(b => BANDAS[b].toLowerCase()).join(', ')}.` : '';
+}
+// Las bandas de un índice salen todas de la misma cámara: primero la multiespectral y, si no alcanza, la RGB
+function rolesDe(i) { return [S.roles, S.fuente?.rolesRGB].find(R => R && i.usa.every(b => R[b] !== undefined)) || null; }
+const tipoBanda = i => (S.fuente.tipos ? S.fuente.tipos[i] : S.fuente.tipo);
+const factor = i => (tipoBanda(i) === 'uint8' ? 255 : S.fuente.calibrado ? 1 : +$('escala').value);
+function banda(i, natural) { const o = S.vista.bandas[i], k = natural ? 1 : factor(i); return k === 1 ? o : o.map(v => v / k); }
+function valoresDe(i) { const R = rolesDe(i), C = {}; for (const b of i.usa) C[b] = banda(R[b], i.usa.length === 1); return calcular(i, C, S.vista.w * S.vista.h); }
+
+/* ---------- calculadora ---------- */
+const CORTO = { B: 'B', G: 'G', R: 'R', E: 'RE', N: 'NIR', S: 'SWIR', T: 'T' };
+function capasDisponibles() { // nombre -> { titulo, dato() }
+  const f = S.fuente, m = new Map(); if (!f) return m; const pon = (n, titulo, dato) => { if (!m.has(n)) m.set(n, { titulo, dato }); };
+  for (const [k, i] of Object.entries(S.roles)) pon(CORTO[k], BANDAS[k], () => banda(i, k === 'T'));
+  for (let i = 0; i < f.nb; i++) { const c = f.claves?.[i] ?? `b${i + 1}`; pon(c, f.nombres[i] || `Banda ${i + 1}`, () => banda(i, /^T(_|$)/.test(c))); }
+  for (const x of INDICES) if (rolesDe(x)) pon(x.id, x.nombre, () => valoresDe(x)); return m;
+}
+const guardadas = () => { try { return JSON.parse(localStorage.tvFormulas || '[]'); } catch { return []; } };
+function listaCapas() {
+  const C = capasDisponibles(), E = Object.fromEntries(INDICES.map(i => [i.id, 1])), boton = ([n, c]) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'capa'; b.textContent = n; b.title = c.titulo; b.onclick = () => { const t = $('formula'); t.setRangeText(n, t.selectionStart, t.selectionEnd, 'end'); t.focus(); }; return b; };
+  $('capasB').replaceChildren(...[...C].filter(([n]) => !E[n]).map(boton)); $('capasI').replaceChildren(...[...C].filter(([n]) => E[n]).map(boton)); $('capasIT').hidden = !$('capasI').childElementCount;
+  $('guardadas').replaceChildren(new Option('Mis fórmulas…', ''), ...guardadas().map((g, i) => new Option(`${g.nombre}: ${g.texto}`, i))); $('guardadas').hidden = $('borrarF').hidden = !guardadas().length; $('calcular').disabled = !S.fuente;
+}
+function calcularFormula() {
+  try {
+    if (!S.fuente || S.ocupado) return; const C = capasDisponibles(), texto = $('formula').value, { usa, f } = compilar(texto, [...C.keys()]), n = S.vista.w * S.vista.h, D = usa.map(u => C.get(u).dato()), v = {}, sal = new Float32Array(n); let ok = 0;
+    for (let i = 0; i < n; i++) { let bien = true; for (let k = 0; k < usa.length; k++) { const x = D[k][i]; if (x !== x) { bien = false; break; } v[usa[k]] = x; } const r = bien ? f(v) : NaN; if (Number.isFinite(r)) { sal[i] = r; ok++; } else sal[i] = NaN; }
+    if (!ok) throw new Error('La fórmula no dio ningún valor válido. Revisa divisiones entre cero o raíces de negativos.');
+    const nombre = $('nombreF').value.trim() || 'Resultado'; $('indice').value = ''; $('errorF').textContent = ''; mostrar({ id: nombre, usa, f, propia: texto, rango: null, paleta: $('paletaF').value }, sal); $('sirve').textContent = `${nombre} = ${texto.trim()}`; $('resIndice').scrollIntoView({ block: 'nearest' });
+  } catch (e) { $('errorF').textContent = e.message; }
 }
 function verIndice() {
   const i = INDICES.find(x => x.id === $('indice').value); $('sirve').textContent = i?.sirve || ''; if (!i) { S.indice = S.valores = S.capaInd = null; $('resIndice').hidden = true; return pintar(); }
-  const { w, h, bandas } = S.vista, k = +$('escala').value, C = {}; for (const b of i.usa) { const o = bandas[S.roles[b]]; C[b] = i.usa.length === 1 || k === 1 ? o : o.map(v => v / k); }
-  S.indice = i; S.valores = calcular(i, C, w * h); const p = percentiles(S.valores, [0.02, 0.98]), r = i.id === 'BITM' || !i.rango ? p : [Math.max(i.rango[0], Math.min(p[0], i.rango[1])), Math.min(i.rango[1], Math.max(p[1], i.rango[0]))]; if (!(r[1] > r[0])) { r[0] = p[0]; r[1] = p[1] + 1e-3; }
-  $('rmin').value = r[0].toFixed(2); $('rmax').value = r[1].toFixed(2); $('resIndice').hidden = false; pintaIndice(); resumenIndice();
+  mostrar(i, valoresDe(i));
+}
+function mostrar(i, valores) {
+  S.indice = i; S.valores = valores; const p = percentiles(valores, [0.02, 0.98]), r = i.id === 'BITM' || !i.rango ? p : [Math.max(i.rango[0], Math.min(p[0], i.rango[1])), Math.min(i.rango[1], Math.max(p[1], i.rango[0]))]; if (!(r[1] > r[0])) { const e = estadistica(valores); r[0] = e.min; r[1] = e.max > e.min ? e.max : e.min + 1e-3; }
+  const d = Math.max(2, Math.min(6, 2 - Math.floor(Math.log10(r[1] - r[0])))); $('rmin').value = r[0].toFixed(d); $('rmax').value = r[1].toFixed(d); $('resIndice').hidden = false; pintaIndice(); resumenIndice();
 }
 function pintaIndice() {
   const i = S.indice; if (!i) return; const { w, h } = S.vista, lo = +$('rmin').value, hi = +$('rmax').value, T = tabla(i.paleta), c = new OffscreenCanvas(w, h), g = c.getContext('2d'), d = g.createImageData(w, h);
@@ -219,11 +254,11 @@ function resumenIndice() {
   for (let j = 0; j < m.length; j++) { const v = S.valores[j]; if (!m[j] || v !== v) continue; const k = clases.findIndex(c => v >= c[0] && v < c[1]); if (k >= 0) N[k]++; const b = Math.floor((v - lo) / (hi - lo) * 80); if (b >= 0 && b < 80) H[b]++; }
   $('estInd').textContent = `Promedio ${e.media.toFixed(3)}, desviación ${e.desv.toFixed(3)}, de ${e.min.toFixed(2)} a ${e.max.toFixed(2)}.`; S.tabla = clases.map((c, k) => [c[2], c[0], c[1], N[k] / e.n * 100, g ? N[k] * ap / 10000 : null]);
   $('clases').replaceChildren(...S.tabla.map((c, k) => { const tr = document.createElement('tr'), a = document.createElement('td'), q = document.createElement('i'), md = Number.isFinite(c[1]) && Number.isFinite(c[2]) ? (Math.max(c[1], e.min) + Math.min(c[2], e.max)) / 2 : k ? hi : lo, t = Math.max(0, Math.min(255, Math.round((md - lo) / (hi - lo || 1) * 255))) * 3; q.style.background = `rgb(${T[t]},${T[t + 1]},${T[t + 2]})`; a.append(q, c[0]); const b = document.createElement('td'); b.textContent = `${nf(c[3], 1)} %`; tr.append(a, b); if (c[4] !== null) { const d = document.createElement('td'); d.textContent = superficie(c[4] * 10000); tr.append(d); } return tr; }));
-  $('notaClases').textContent = (tipo === 'umbral' ? 'Los límites de clase son orientativos; ajústalos con observación en campo.' : 'Clases relativas al promedio de esta zona. Sirven para ubicar dónde revisar, no como diagnóstico.') + (i.abs && S.fuente.calibrado ? ' Este índice pide reflectancia absoluta; con fotos sin panel de calibración el valor es aproximado.' : '');
+  $('notaClases').textContent = (tipo === 'umbral' ? 'Los límites de clase son orientativos; ajústalos con observación en campo.' : 'Clases relativas al promedio de esta zona. Sirven para ubicar dónde revisar, no como diagnóstico.') + (i.propia && i.usa.some(u => /^RGB/.test(u)) && i.usa.some(u => !/^RGB/.test(u)) ? ' La fórmula mezcla dos cámaras y la foto RGB no está calibrada: compara zonas entre sí, no valores absolutos.' : '') + (i.abs && S.fuente.calibrado ? ' Este índice pide reflectancia absoluta; con fotos sin panel de calibración el valor es aproximado.' : '');
   const c = $('histo'), x = c.getContext('2d'), mx = Math.max(...H, 1); x.clearRect(0, 0, c.width, c.height); H.forEach((v, k) => { const t = Math.round(k / 79 * 255) * 3; x.fillStyle = `rgb(${T[t]},${T[t + 1]},${T[t + 2]})`; const a = v / mx * c.height; x.fillRect(k * c.width / 80, c.height - a, c.width / 80 - 1, a); });
 }
 function indiceDe(it) { if (!S.valores) return null; const V = S.vista, kx = V.w / S.fuente.ancho, ky = V.h / S.fuente.alto, x0 = Math.max(0, Math.floor(it.x0 * kx)), y0 = Math.max(0, Math.floor(it.y0 * ky)), x1 = Math.min(V.w, Math.ceil(it.x1 * kx)), y1 = Math.min(V.h, Math.ceil(it.y1 * ky)); let s = 0, n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const v = S.valores[y * V.w + x]; if (v === v) { s += v; n++; } } return n ? s / n : null; }
-async function alinear() { avance('Alineando bandas…'); const r = await S.fuente.alinear(); await leerVista(); listaIndices(); if (S.indice) verIndice(); const mal = r.filter(x => x.bien === false).map(x => BANDAS[x.banda].toLowerCase()); pista(mal.length ? `No se pudo alinear: ${mal.join(', ')}. Los índices con esas bandas pueden salir desfasados.` : `Bandas alineadas (hasta ${nf(Math.max(...r.map(x => Math.hypot(x.dx, x.dy))))} px de desfase corregido).`, mal.length > 0); pintar(); }
+async function alinear() { avance('Alineando capas…'); const r = await S.fuente.alinear(x => avance('Alineando la foto RGB…', x)); await leerVista(); listaIndices(); rehacer(); const mal = r.filter(x => !x.bien).map(x => x.banda); pista(mal.length ? `No se pudo alinear: ${mal.join(', ')}. Los resultados con esas capas pueden salir desfasados.` : `Capas alineadas (hasta ${nf(Math.max(...r.map(x => Math.hypot(x.dx, x.dy))))} px de desfase corregido).`, mal.length > 0); pintar(); }
 
 /* ---------- pavimento ---------- */
 const grietas = () => tarea(async () => {
@@ -243,6 +278,7 @@ function resumenPav() {
 }
 
 /* ---------- exportar ---------- */
+const limpio = t => t.replace(/[^\p{L}\p{N}_-]+/gu, '_');
 const base = () => S.fuente.nombre.replace(/\.[^.]+$/, '');
 function filas() { const g = parseFloat($('gsd').value) / 100 || null, geo = S.fuente.geo, id = S.indice?.id;
   return S.items.map((it, i) => { const x = (it.x0 + it.x1) / 2, y = (it.y0 + it.y1) / 2, o = { id: i + 1, clase: S.que, tipo: it.tipo || '', x_px: +x.toFixed(1), y_px: +y.toFixed(1) }; if (geo) { const [a, b] = geo.xy(x, y); o.este = +a.toFixed(geo.geografico ? 8 : 3); o.norte = +b.toFixed(geo.geografico ? 8 : 3); const l = geo.lonlat(x, y); if (l) { o.lon = +l[0].toFixed(8); o.lat = +l[1].toFixed(8); } } if (g) o.diametro_m = +((it.x1 - it.x0 + it.y1 - it.y0) / 2 * g).toFixed(3); o.confianza = it.p == null ? '' : +it.p.toFixed(3); o.origen = it.aMano ? 'manual' : 'automatico'; if (id) o[id] = (v => (v === null ? '' : +v.toFixed(4)))(indiceDe(it)); return o; }); }
@@ -257,12 +293,16 @@ document.querySelectorAll('#herramientas [data-m]').forEach(b => b.onclick = () 
 document.querySelectorAll('[name=met]').forEach(r => r.onchange = verMetodo); $('umbral').oninput = () => $('umbralV').textContent = `${$('umbral').value} %`; $('umbral').oninput();
 $('contar').onclick = contar; $('cancelar').onclick = () => { S.cancel = true; }; $('marcar').onclick = () => { S.ejemplos = []; $('nEj').textContent = '0 marcados'; modo('ejemplo'); };
 $('gsd').onchange = () => { avisoPav(); if (S.fuente && $('gsd').value) S.fuente.gsd = $('gsd').value / 100; if (S.items.length) resumen(); if (S.valores) resumenIndice(); }; $('calcGsd').onclick = () => { const a = +$('altura').value, f = +$('focal').value; if (!(a > 0 && f > 0) || !S.fuente) return pista('Escribe la altura y la focal.', true); $('gsd').value = +(gsdFoto(a, f, S.fuente.ancho, S.fuente.alto) * 100).toFixed(3); $('gsd').onchange(); };
-$('escala').onchange = () => { if (S.indice) verIndice(); }; $('alinear').onclick = () => tarea(alinear); $('indice').onchange = verIndice; $('rmin').onchange = $('rmax').onchange = () => { pintaIndice(); resumenIndice(); }; $('opac').oninput = pintar;
+$('escala').onchange = rehacer; $('calcular').onclick = calcularFormula; $('formula').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); calcularFormula(); } };
+$('paletaF').onchange = () => { if (S.indice?.propia) { S.indice.paleta = $('paletaF').value; pintaIndice(); resumenIndice(); } };
+$('guardarF').onclick = () => { const nombre = $('nombreF').value.trim(), texto = $('formula').value.trim(); if (!nombre || !texto) { $('errorF').textContent = 'Para guardarla escribe la fórmula y un nombre.'; return; } localStorage.tvFormulas = JSON.stringify([...guardadas().filter(g => g.nombre !== nombre), { nombre, texto }]); $('errorF').textContent = ''; listaCapas(); $('guardadas').value = guardadas().length - 1; };
+$('guardadas').onchange = e => { const g = guardadas()[e.target.value]; if (g) { $('nombreF').value = g.nombre; $('formula').value = g.texto; } }; $('borrarF').onclick = () => { const i = $('guardadas').value; if (i === '') return; localStorage.tvFormulas = JSON.stringify(guardadas().filter((_, k) => k !== +i)); listaCapas(); };
+$('combinar').onclick = () => tarea(() => combinar(S.archivos)); $('mas').onchange = e => { const n = [...e.target.files]; e.target.value = ''; if (n.length) capas(n); }; $('alinear').onclick = () => tarea(alinear); $('indice').onchange = verIndice; $('rmin').onchange = $('rmax').onchange = () => { pintaIndice(); resumenIndice(); }; $('opac').oninput = pintar;
 $('agregarTipo').onclick = agregarTipo; $('nuevoTipo').onkeydown = e => { if (e.key === 'Enter') agregarTipo(); }; $('clasificar').onclick = clasificar; $('grietas').onclick = grietas;
 $('expCsv').onclick = () => { const L = filas(); if (L.length) descargar(`${base()}_conteo.csv`, csv([Object.keys(L[0]), ...L.map(Object.values)]), 'text/csv'); };
 $('expGeo').onclick = () => { if (!S.fuente.geo) return pista('La imagen no tiene georreferencia, así que no hay coordenadas que exportar. Usa el CSV.', true); const L = filas(); descargar(`${base()}_conteo.geojson`, geojson(S.items, S.fuente.geo, (_, i) => L[i]), 'application/geo+json'); };
-$('expTif').onclick = () => { const V = S.vista, f = S.fuente; descargar(`${base()}_${S.indice.id}.tif`, geotiff(S.valores, V.w, V.h, f.ancho / V.w, f.alto / V.h, f.geo, S.indice.id)); };
-$('expClases').onclick = () => descargar(`${base()}_${S.indice.id}_clases.csv`, csv([['clase', 'desde', 'hasta', 'porcentaje', 'hectareas'], ...S.tabla.map(r => r.map(v => (typeof v === 'number' ? (Number.isFinite(v) ? +v.toFixed(4) : '') : v)))]), 'text/csv');
+$('expTif').onclick = () => { const V = S.vista, f = S.fuente; descargar(`${base()}_${limpio(S.indice.id)}.tif`, geotiff(S.valores, V.w, V.h, f.ancho / V.w, f.alto / V.h, f.geo, S.indice.id)); };
+$('expClases').onclick = () => descargar(`${base()}_${limpio(S.indice.id)}_clases.csv`, csv([['clase', 'desde', 'hasta', 'porcentaje', 'hectareas'], ...S.tabla.map(r => r.map(v => (typeof v === 'number' ? (Number.isFinite(v) ? +v.toFixed(4) : '') : v)))]), 'text/csv');
 $('expPav').onclick = () => { const geo = S.fuente.geo, g = S.gsdPav; descargar(`${base()}_grietas.csv`, csv([['id', 'x', 'y', 'largo', 'ancho_medio', 'unidad'], ...S.grietas.map((q, i) => { const x = (q.x0 + q.x1) / 2, y = (q.y0 + q.y1) / 2, [a, b] = geo ? geo.xy(x, y) : [x, y]; return [i + 1, +a.toFixed(3), +b.toFixed(3), +(q.largo * (g || 1)).toFixed(3), +(q.ancho * (g || 1)).toFixed(4), g ? 'm' : 'px']; })]), 'text/csv'); };
 for (const [i, n] of [['expPng1', 'conteo'], ['expPng2', 'indice'], ['expPng3', 'grietas']]) $(i).onclick = () => png(`${base()}_${n}.png`);
 new ResizeObserver(pintar).observe(cv); verMetodo(); listaIndices(); botones(); window.TV = S;

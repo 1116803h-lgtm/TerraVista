@@ -16,8 +16,10 @@
     <div class="fila"><label class="boton principal" for="archivo">Abrir imagen</label>
       <select id="ejemplo" aria-label="Abrir un ejemplo"><option value="">Ejemplos…</option><option value="ejemplos/bosque.jpg">Bosque, foto aérea (10 cm/px)</option><option value="ejemplos/potrero.jpg">Potrero con vacas, drone a 40 m</option><option value="ejemplos/parcela_simulada.tif">Parcela multiespectral simulada</option></select></div>
     <input id="archivo" type="file" multiple accept=".tif,.tiff,.jpg,.jpeg,.png,.webp" class="oculto">
-    <p class="nota" id="ayudaArchivo">Foto de drone, ortofoto GeoTIFF, o varios TIFF de una sola toma, uno por banda.</p>
+    <p class="nota" id="ayudaArchivo">Foto de drone u ortofoto GeoTIFF. Para combinar capas, selecciona juntas la foto RGB y sus bandas multiespectrales.</p>
     <select id="lista" hidden aria-label="Imagen activa"></select>
+    <button id="combinar" class="boton" hidden>Combinar como capas de una escena</button>
+    <div id="cajaMas" class="fila" hidden><input id="mas" type="file" multiple accept=".tif,.tiff,.jpg,.jpeg,.png" class="oculto"><label for="mas" class="boton">Agregar capas de otro archivo</label></div>
     <div id="ficha" hidden>
       <dl id="datos"></dl>
       <div id="cajaGsd"><label for="gsd">Tamaño de píxel (cm)</label><input id="gsd" type="number" min="0.01" step="any">
@@ -28,7 +30,7 @@
       <details id="cajaBandas"><summary>Bandas <span id="avisoBandas"></span></summary><div id="bandas" class="rejilla"></div>
         <label for="escala">Escala de reflectancia</label>
         <select id="escala"><option value="1">0 a 1</option><option value="255">8 bits (255)</option><option value="10000">10 000 = 100 %</option><option value="32768">32 768 = 100 % (Metashape)</option><option value="65535">65 535 = 100 %</option></select>
-        <button id="alinear" class="boton" hidden>Alinear bandas</button></details>
+        <button id="alinear" class="boton" hidden>Volver a alinear</button></details>
     </div>
   </section>
 
@@ -56,7 +58,17 @@
 
   <section class="hoja" data-h="indices" hidden>
     <label for="indice">Índice</label><select id="indice"></select>
-    <p id="sirve"></p><p class="nota" id="faltan"></p>
+    <p class="nota" id="faltan"></p>
+    <details id="calculadora"><summary>Calculadora de bandas</summary>
+      <p class="nota">Escribe tu fórmula. Toca una capa o un índice para insertarlo.</p>
+      <div id="capasB" class="capas"></div><div id="capasIT"><div id="capasI" class="capas"></div></div>
+      <label for="formula">Fórmula</label><textarea id="formula" rows="2" spellcheck="false" autocapitalize="off" placeholder="(NIR - R) / (NIR + R)"></textarea>
+      <p id="errorF" role="alert"></p>
+      <div class="fila"><input id="nombreF" placeholder="Nombre" aria-label="Nombre del resultado"><select id="paletaF" aria-label="Colores"><option value="veg">Vegetación</option><option value="estres">Estrés</option><option value="agua">Agua</option><option value="suelo">Suelo</option><option value="gris">Grises</option></select></div>
+      <div class="fila"><button id="calcular" class="boton principal" disabled>Calcular</button><button id="guardarF" class="boton">Guardar fórmula</button></div>
+      <div class="fila"><select id="guardadas" aria-label="Mis fórmulas" hidden></select><button id="borrarF" class="boton" hidden>Borrar</button></div>
+      <details><summary>Operaciones que acepta</summary><table id="ops"><tr><td>+ − * / ^ ( )</td><td>aritmética</td></tr><tr><td>nd(a, b)</td><td>(a − b) / (a + b)</td></tr><tr><td>si(NDVI &gt; 0.4, NDRE, 0)</td><td>condición</td></tr><tr><td>&lt; &gt; &lt;= &gt;= == !=</td><td>da 1 o 0</td></tr><tr><td>sqrt abs ln log10 exp</td><td>un valor</td></tr><tr><td>min(a, b) max(a, b)</td><td>dos valores</td></tr></table></details></details>
+    <p id="sirve"></p>
     <div id="resIndice" hidden>
       <canvas id="histo" width="560" height="120" role="img" aria-label="Histograma del índice"></canvas>
       <div id="rampa"></div><div class="fila rango"><input id="rmin" type="number" step="any" aria-label="Mínimo de la escala"><input id="rmax" type="number" step="any" aria-label="Máximo de la escala"></div>

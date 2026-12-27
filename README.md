@@ -14,6 +14,7 @@ Análisis de fotos de drone, ortofotos y levantamientos multiespectrales desde e
 | Contar otra cosa | Marcas 3 o más ejemplos y busca objetos de color y tamaño parecidos | Preliminar: conviene revisar el resultado |
 | Separar por especie o tipo | Etiquetas algunos objetos y clasifica el resto por color, textura y tamaño | Preliminar: sin validar con especies reales |
 | Índices | 20 índices según las bandas disponibles, con áreas por clase | Fórmulas comparadas con Awesome Spectral Indices |
+| Calculadora de bandas | Fórmulas propias con capas e índices de una o varias imágenes, con condiciones y fórmulas guardadas | Resultado comparado con NumPy; alineación probada con tomas simuladas |
 | Grietas en pavimento | Líneas delgadas más oscuras que su entorno | Medido con CrackForest |
 
 Todo conteo se puede limitar a una zona dibujada y corregir a mano (agregar y quitar).
@@ -22,7 +23,20 @@ Todo conteo se puede limitar a una zona dibujada y corregir a mano (agregar y qu
 
 - **Fotos** JPG o PNG. Si traen altura y focal en sus metadatos, el tamaño de píxel se calcula solo. La altura es respecto al punto de despegue, y en fotos recortadas el cálculo no es válido: corrígelo a mano.
 - **Ortofotos GeoTIFF**, también grandes: se leen por partes. Reconoce UTM en WGS84, NAD83, Mexico ITRF92 e ITRF2008.
-- **Bandas sueltas** (Mavic 3M, Phantom 4 Multispectral, MicaSense): selecciona juntos los TIFF de una sola toma. El programa los alinea, y en cámaras DJI corrige ganancia, exposición e irradiancia con los metadatos.
+- **Foto RGB y bandas sueltas** (Mavic 3M, Phantom 4 Multispectral, MicaSense): selecciona juntos el JPG y los TIFF de una sola toma. También puedes combinar ortofotos del mismo lugar y sistema de coordenadas con *Agregar capas de otro archivo*. El programa los alinea, y en cámaras DJI corrige ganancia, exposición e irradiancia con los metadatos.
+
+## Calculadora de bandas
+
+Está en la pestaña Índices. Las capas multiespectrales se llaman `R`, `G`, `B`, `RE`, `NIR`; las de la foto normal, `RGB_R`, `RGB_G`, `RGB_B`. También puedes usar índices dentro de la fórmula:
+
+```
+nd(NIR, RE)
+NDVI - GNDVI
+si(NDVI > 0.4, NDRE, 0)
+RGB_G / (RGB_R + RGB_G + RGB_B)
+```
+
+La foto RGB no está calibrada como las bandas multiespectrales. Al mezclarlas, compara zonas entre sí y no valores absolutos.
 
 ## Qué exporta
 
