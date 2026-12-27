@@ -11,6 +11,19 @@ export function orilla(p, x, y) { let m = Infinity; for (let i = 0, j = p.length
 export function radio(p) { const b = caja(p), n = 48, dx = (b.x1 - b.x0) / n, dy = (b.y1 - b.y0) / n; let m = 0; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = b.x0 + (i + .5) * dx, y = b.y0 + (j + .5) * dy; if (adentro(p, x, y)) m = Math.max(m, orilla(p, x, y)); } return m; }
 // Qué tan alargado es: 1 para un círculo; crece con el largo o con lo irregular del contorno
 export const alargado = (p, r = radio(p)) => area(p) / (Math.PI * r * r || 1);
+// ¿El rectángulo toca al polígono?
+export function tocaRect(p, x0, y0, x1, y1) {
+  if (adentro(p, x0, y0) || adentro(p, x1, y0) || adentro(p, x1, y1) || adentro(p, x0, y1)) return true;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [a, b] = p[j], u = p[i][0] - a, v = p[i][1] - b; let t0 = 0, t1 = 1, ok = true; // recorta cada lado contra el rectángulo
+    for (const [q, r] of [[-u, a - x0], [u, x1 - a], [-v, b - y0], [v, y1 - b]]) { if (!q) { if (r < 0) ok = false; } else { const t = r / q; if (q < 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t); } } if (ok && t0 <= t1) return true; }
+  return false;
+}
+// Rectángulos que envuelven las zonas; las que se enciman o tocan se juntan para no analizar ni contar dos veces lo mismo
+export function regionesDe(poligonos, ancho, alto) {
+  let R = poligonos.map(p => { const b = caja(p); return [Math.max(0, b.x0), Math.max(0, b.y0), Math.min(ancho, b.x1), Math.min(alto, b.y1)]; }).filter(r => r[2] > r[0] && r[3] > r[1]);
+  for (let i = 0; i < R.length; i++) for (let j = i + 1; j < R.length; j++) { const a = R[i], b = R[j]; if (a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]) { R[i] = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]; R.splice(j, 1); i = -1; break; } }
+  return R;
+}
 // Simplifica un trazo a mano (Douglas-Peucker)
 export function simplificar(p, tol) {
   if (p.length < 3) return p.slice(); const [a, b] = p[0], [c, d] = p.at(-1), L = Math.hypot(c - a, d - b); let m = 0, k = 0;

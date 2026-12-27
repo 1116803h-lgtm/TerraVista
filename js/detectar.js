@@ -38,10 +38,10 @@ const dirigir = u => (/^https:/.test(u) ? u : new URL(`../${u}`, import.meta.url
 export const cargarModelo = (m, cpu) => pedir({ tipo: 'cargar', clave: m.archivo ? `propio:${m.id}` : dirigir(m.url), url: m.archivo ? null : dirigir(m.url), archivo: m.archivo, cpu });
 
 // Recorre la región en mosaicos de L × L a la resolución del modelo. rgb: { r, g, b, lo:[3], hi:[3] } estira la imagen a 8 bits.
-async function recorrer(fuente, rgb, region, L, f, { cancelado, avance, texto = 'Analizando', filtro, rejilla = 0 }, hacer) {
+async function recorrer(fuente, rgb, region, L, f, { cancelado, avance, texto = 'Analizando', filtro, toca, rejilla = 0 }, hacer) {
   const T = L * f, paso = T * 0.8, [X0, Y0, X1, Y1] = region;
   const ini = (a, b) => { const v = []; let x = a; for (;;) { v.push(x); if (x + T >= b - 1e-6) break; const z = Math.max(a, b - T); x = Math.min(x + paso, rejilla ? a + Math.ceil((z - a) / rejilla - 1e-6) * rejilla : z); } return v; };
-  let M = ini(Y0, Y1).flatMap(y => ini(X0, X1).map(x => ({ x, y, T }))); if (filtro) M = filtro(M); let k = 0; const t0 = performance.now();
+  let M = ini(Y0, Y1).flatMap(y => ini(X0, X1).map(x => ({ x, y, T }))); if (toca) M = M.filter(m => toca(m.x, m.y, m.x + T, m.y + T)); if (filtro) M = filtro(M); let k = 0; const t0 = performance.now();
   for (const { x, y } of M) {
     if (cancelado?.()) return -1;
     const r = await fuente.leer(x, y, x + T, y + T, L, L), n = L * L, d = new Float32Array(n * 3); let val = 0;

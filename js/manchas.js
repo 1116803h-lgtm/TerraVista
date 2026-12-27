@@ -61,12 +61,13 @@ export function modeloColor(objeto, fondo) {
 }
 
 // Recorre la región a la escala en que el objeto mide ~14 píxeles. `clasifica(bandas, i)` decide si un píxel es objeto.
-export async function contarManchas(fuente, region, diamPx, clasifica, { avance, cancelado, largoPx = diamPx }) {
+export async function contarManchas(fuente, region, diamPx, clasifica, { avance, cancelado, toca, largoPx = diamPx }) {
   const esc = Math.max(1, diamPx / 14), diam = diamPx / esc, M = 1024, ov = Math.ceil(Math.max(diam, largoPx / esc) * 3), util = M - 2 * ov, [X0, Y0, X1, Y1] = region;
   const nx = Math.max(1, Math.ceil((X1 - X0) / esc / util)), ny = Math.max(1, Math.ceil((Y1 - Y0) / esc / util)), sal = []; let k = 0;
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     if (cancelado?.()) return [];
-    const x = X0 + (i * util - ov) * esc, y = Y0 + (j * util - ov) * esc, r = await fuente.leer(x, y, x + M * esc, y + M * esc, M, M), m = new Uint8Array(M * M);
+    const x = X0 + (i * util - ov) * esc, y = Y0 + (j * util - ov) * esc; if (toca && !toca(x + ov * esc, y + ov * esc, x + (M - ov) * esc, y + (M - ov) * esc)) { k++; continue; }
+    const r = await fuente.leer(x, y, x + M * esc, y + M * esc, M, M), m = new Uint8Array(M * M);
     for (let q = 0; q < m.length; q++) m[q] = clasifica(r.bandas, q) ? 1 : 0;
     limpiar(m, M, M);
     for (const o of separar(m, M, M, diam, largoPx / esc)) {

@@ -32,6 +32,7 @@
         <select id="escala"><option value="1">0 a 1</option><option value="255">8 bits (255)</option><option value="10000">10 000 = 100 %</option><option value="32768">32 768 = 100 % (Metashape)</option><option value="65535">65 535 = 100 %</option></select>
         <button id="alinear" class="boton" hidden>Volver a alinear</button></details>
     </div>
+    <div id="cajaZonas" hidden><h2 id="nZonas"></h2><ul id="zonas"></ul><p class="nota">Toca otra vez Zona para agregar más. Los nombres salen también en el CSV.</p></div>
   </section>
 
   <nav role="tablist" id="pestanas"><button role="tab" data-t="contar" aria-selected="true">Contar</button><button role="tab" data-t="entrenar" aria-selected="false">Entrenar</button><button role="tab" data-t="indices" aria-selected="false">Índices</button><button role="tab" data-t="pavimento" aria-selected="false">Pavimento</button></nav>
@@ -51,7 +52,7 @@
     <label for="umbral">Sensibilidad <output id="umbralV"></output></label><input id="umbral" type="range" min="0" max="100" value="50">
     <div class="fila"><button id="contar" class="boton principal" disabled>Contar</button><button id="cancelar" class="boton" hidden>Cancelar</button></div>
     <div id="resConteo" hidden>
-      <p class="cifra"><strong id="total">0</strong> <span id="queSon"></span></p><p class="nota" id="detalle"></p><p class="nota" id="resCopas"></p>
+      <p class="cifra"><strong id="total">0</strong> <span id="queSon"></span></p><p class="nota" id="detalle"></p><table id="porZona" hidden></table><p class="nota" id="resCopas"></p>
       <details id="cajaTipos"><summary>Separar por especie o tipo</summary>
         <p class="nota">Crea los tipos, etiqueta al menos 3 objetos de cada uno en la imagen y clasifica el resto por color, textura y tamaño.</p>
         <div class="fila"><input id="nuevoTipo" placeholder="Nombre, p. ej. Mezquite" aria-label="Nombre del tipo"><button id="agregarTipo" class="boton">Agregar</button></div>
@@ -68,7 +69,7 @@
     <p id="nMarcas" role="status"></p>
     <div class="fila envuelve"><button id="deConteo" class="boton" hidden></button><button id="deEjemplos" class="boton" hidden></button><button id="borraMarcas" class="boton" hidden>Borrar todas</button></div>
     <fieldset id="cuales"><legend>¿Qué marcaste?</legend>
-      <label><input type="radio" name="cuales" value="todos" checked><span>Todos los de la imagen, o los de la zona que dibujé</span></label>
+      <label><input type="radio" name="cuales" value="todos" checked><span>Todos los de la imagen, o los de las zonas que dibujé</span></label>
       <label><input type="radio" name="cuales" value="algunos"><span>Solo algunos<small>Con Fondo, encierra también partes donde no haya ninguno: suelo, caminos, sombras.</small></span></label></fieldset>
     <label for="nombreModelo">Nombre del modelo</label><input id="nombreModelo" placeholder="P. ej. Macrotúnel" autocomplete="off">
     <details><summary>Más opciones</summary>
@@ -116,7 +117,7 @@
   <canvas id="mapa" tabindex="0" aria-label="Imagen"></canvas>
   <div id="vacio"><h2>Abre una foto de drone o una ortofoto</h2><p>También puedes arrastrarla aquí.</p></div>
   <div id="herramientas" role="toolbar" aria-label="Herramientas" hidden>
-    <button data-m="mover" aria-pressed="true">Mover</button><button data-m="zona" aria-pressed="false">Zona</button><button data-m="agregar" data-en="contar" aria-pressed="false">Agregar</button><button data-m="mCaja" data-en="entrenar" aria-pressed="false">Recuadro</button><button data-m="mPoli" data-en="entrenar" aria-pressed="false">Polígono</button><button data-m="mMano" data-en="entrenar" aria-pressed="false">Mano alzada</button><button data-m="mFondo" data-en="entrenar" aria-pressed="false">Fondo</button><button data-m="quitar" data-en="contar entrenar pavimento" aria-pressed="false">Quitar</button><button id="deshacer" data-en="entrenar">Deshacer</button><button id="borraZona" hidden>Borrar zona</button><button id="ajustar">Ver todo</button></div>
+    <button data-m="mover" aria-pressed="true">Mover</button><button data-m="zona" aria-pressed="false">Zona</button><button data-m="agregar" data-en="contar" aria-pressed="false">Agregar</button><button data-m="mCaja" data-en="entrenar" aria-pressed="false">Recuadro</button><button data-m="mPoli" data-en="entrenar" aria-pressed="false">Polígono</button><button data-m="mMano" data-en="entrenar" aria-pressed="false">Mano alzada</button><button data-m="mFondo" data-en="entrenar" aria-pressed="false">Fondo</button><button data-m="quitar" data-en="contar entrenar pavimento" aria-pressed="false">Quitar</button><button id="deshacer" data-en="entrenar">Deshacer</button><button id="borraZona" hidden>Borrar zonas</button><button id="ajustar">Ver todo</button></div>
   <div id="pista" role="status"></div>
   <div id="progreso" hidden><span id="progTxt"></span><progress id="progBar" max="1" value="0"></progress></div>
   <div id="estado"></div>

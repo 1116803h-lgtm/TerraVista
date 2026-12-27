@@ -20,7 +20,7 @@ Análisis de fotos de drone, ortofotos y levantamientos multiespectrales desde e
 | Calculadora de bandas | Fórmulas propias con capas e índices de una o varias imágenes, con condiciones y fórmulas guardadas | Resultado comparado con NumPy; alineación probada con tomas simuladas |
 | Grietas en pavimento | Líneas delgadas más oscuras que su entorno | Medido con CrackForest |
 
-Todo conteo se puede limitar a una zona dibujada y corregir a mano (agregar y quitar).
+Todo conteo se puede limitar a una o varias zonas dibujadas (toca *Zona* otra vez para agregar más) y corregir a mano (agregar y quitar). Con varias zonas se ve el conteo de cada una y el total; se les puede poner nombre, y ese nombre sale en el CSV y el GeoJSON. Un objeto que cae en dos zonas encimadas se cuenta una sola vez, en la primera.
 
 ## Qué abre
 
@@ -33,7 +33,7 @@ Todo conteo se puede limitar a una zona dibujada y corregir a mano (agregar y qu
 En la pestaña **Entrenar**. No hace falta contar antes.
 
 1. Marca cada elemento con *Recuadro*, *Polígono* o *Mano alzada*. Para objetos inclinados, irregulares o pegados usa polígono o mano alzada. También puedes traer los objetos de un conteo ya corregido.
-2. Indica si marcaste todos los de la imagen (o de la zona dibujada) o solo algunos. Si fueron solo algunos, encierra con *Fondo* partes donde no haya ninguno; mientras más variadas, menos errores.
+2. Indica si marcaste todos los de la imagen (o de las zonas dibujadas) o solo algunos. Si fueron solo algunos, encierra con *Fondo* partes donde no haya ninguno; mientras más variadas, menos errores.
 3. Ponle nombre y entrena. Hacen falta 5 elementos; con 20 o más se aparta una parte de la imagen para medir el acierto.
 4. El modelo aparece en *Contar*. Para mejorarlo, marca otra imagen y en *Más opciones > Partir de* elige *Seguir entrenando*: conserva lo aprendido de las anteriores.
 
