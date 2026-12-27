@@ -23,10 +23,10 @@ class W(torch.nn.Module):
         r=h['bbox_regression'][0]; sc=torch.sigmoid(h['cls_logits'][0]).max(1).values
         c=r[:,:2]*s.wh+s.c; wh=torch.exp(torch.clamp(r[:,2:],max=4.135))*s.wh
         k=400/s.S
-        return torch.cat([c-wh/2,c+wh/2],1)*k,sc
+        return torch.cat([c-wh/2,c+wh/2],1)*k,sc,f[0],f[1]  # p3 y p4: rasgos para entrenar modelos propios
 w=W(m,800).eval()
 x=torch.rand(1,3,400,400)
-torch.onnx.export(w,x,'temporal.onnx',opset_version=17,input_names=['image'],output_names=['boxes','scores'],dynamo=False,do_constant_folding=True)
+torch.onnx.export(w,x,'temporal.onnx',opset_version=17,input_names=['image'],output_names=['boxes','scores','p3','p4'],dynamo=False,do_constant_folding=True)
 g=onnx.load('temporal.onnx'); n=[];keep=[]
 for t in g.graph.initializer:
     a=numpy_helper.to_array(t)
@@ -36,6 +36,6 @@ for t in g.graph.initializer:
 nodes=n+list(g.graph.node); del g.graph.node[:]; g.graph.node.extend(nodes); del g.graph.initializer[:]; g.graph.initializer.extend(keep)
 onnx.checker.check_model(g); onnx.save(g,sys.argv[2])
 import onnxruntime as o,time
-s=o.InferenceSession(sys.argv[2]);t=time.time();b,c=s.run(None,{'image':x.numpy()});print('t',time.time()-t,b.shape)
-with torch.no_grad(): B,C=w(x)
+s=o.InferenceSession(sys.argv[2]);t=time.time();b,c,_,_=s.run(None,{'image':x.numpy()});print('t',time.time()-t,b.shape)
+with torch.no_grad(): B,C,_,_=w(x)
 print(abs(B.numpy()-b).max(),abs(C.numpy()-c).max())

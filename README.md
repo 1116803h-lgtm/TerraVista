@@ -10,6 +10,8 @@ Análisis de fotos de drone, ortofotos y levantamientos multiespectrales desde e
 |---|---|---|
 | Contar árboles | Red neuronal DeepForest | Medido con imágenes anotadas |
 | Contar ganado | Red neuronal DeepForest Livestock | Medido con fotos de drone anotadas |
+| Contar vehículos | Red neuronal YOLOv7 del proyecto Deepness, se descarga de su sitio | Medido con fotos de estacionamientos |
+| Entrenar modelos propios | Aprende de un conteo corregido, en el navegador | Medido con autos, vacas y árboles |
 | Contar plantas de cultivo | Umbral automático de verdor (NDVI, o ExG con cámara normal) y separación de plantas que se tocan | Probado con una parcela simulada |
 | Contar otra cosa | Marcas 3 o más ejemplos y busca objetos de color y tamaño parecidos | Preliminar: conviene revisar el resultado |
 | Separar por especie o tipo | Etiquetas algunos objetos y clasifica el resto por color, textura y tamaño | Preliminar: sin validar con especies reales |
@@ -24,6 +26,18 @@ Todo conteo se puede limitar a una zona dibujada y corregir a mano (agregar y qu
 - **Fotos** JPG o PNG. Si traen altura y focal en sus metadatos, el tamaño de píxel se calcula solo. La altura es respecto al punto de despegue, y en fotos recortadas el cálculo no es válido: corrígelo a mano.
 - **Ortofotos GeoTIFF**, también grandes: se leen por partes. Reconoce UTM en WGS84, NAD83, Mexico ITRF92 e ITRF2008.
 - **Foto RGB y bandas sueltas** (Mavic 3M, Phantom 4 Multispectral, MicaSense): selecciona juntos el JPG y los TIFF de una sola toma. También puedes combinar ortofotos del mismo lugar y sistema de coordenadas con *Agregar capas de otro archivo*. El programa los alinea, y en cámaras DJI corrige ganancia, exposición e irradiancia con los metadatos.
+
+## Entrenar un modelo propio
+
+1. Cuenta con el modelo más parecido, o empieza sin contar si el objeto es nuevo.
+2. Corrige con *Agregar* (clic, o arrastrar para encerrar el objeto) y *Quitar* hasta que no falte ni sobre nada. En imágenes grandes, dibuja una zona y corrige solo ahí: lo que queda fuera no se usa.
+3. Si quieres distinguir tipos o especies, etiqueta todos los objetos en *Separar por especie o tipo*.
+4. En *Entrenar un modelo propio*, ponle nombre, elige de qué partir y entrena. Hacen falta 8 objetos; con 20 o más se aparta una parte de la imagen para medir el acierto.
+5. El modelo aparece en *Tus modelos*. Para mejorarlo, cuenta otra imagen con él, corrige y elige *Seguir entrenando*: conserva lo aprendido de las imágenes anteriores.
+
+Es un entrenamiento ligero: una red pequeña aprende sobre los rasgos de una red grande que no cambia. Tarda de medio minuto a unos minutos sin tarjeta gráfica. Los modelos se guardan en el navegador; *Descargar* los respalda en un archivo `.tvmodelo` que se puede cargar en otro equipo.
+
+También puedes cargar un detector entrenado fuera (por ejemplo YOLO en Google Colab) exportado a **ONNX**, con entrada cuadrada fija y salida de cajas. Las clases y la resolución se leen del archivo; si no trae resolución, escribe cuántos cm por píxel usaste al entrenar.
 
 ## Calculadora de bandas
 
@@ -50,6 +64,17 @@ CSV y GeoJSON con coordenadas y el valor del índice en cada objeto, GeoTIFF del
 | Ganado, 5 fotos de drone entre 13 y 80 m de altura (58 vacas anotadas, IoU 0.4) | 89 % | 83 % |
 | Grietas, 118 fotos de CrackForest (tolerancia de 4 px) | 93 % | 74 % |
 
+Entrenamiento propio, en imágenes que no se usaron para entrenar. Aquí un acierto es un centro marcado dentro del objeto real, y F1 combina precisión y exhaustividad:
+
+| Entrenado con | Probado en | Original | Entrenado |
+|---|---|---|---|
+| Una foto con 110 autos, sin modelo previo | 199 autos en 3 fotos | — | F1 0.89 |
+| La misma y otra foto más, 218 autos | Las mismas 3 fotos | — | F1 0.90 |
+| Una foto con 19 vacas, desde Ganado | 14 vacas en 2 fotos | F1 0.92 | F1 0.96 |
+| Parte de un bosque, desde Árboles | 163 copas del resto | F1 0.83 | F1 0.79 |
+
+Entrenar sirve sobre todo para objetos nuevos o para imágenes distintas a las del modelo original. Donde el original ya funciona bien, puede no mejorar: el programa compara ambos y lo dice. En una prueba con autos claros y oscuros acertó el tipo en 86 de 93. El modelo de vehículos ya incluido obtuvo F1 0.90 en esas mismas fotos de autos.
+
 Precisión: de lo que marcó, cuánto era correcto. Exhaustividad: de lo que había, cuánto encontró. La prueba de ganado usa pocas fotos, todas de vacas en potreros de Países Bajos o Polonia, y parte de ese conjunto se usó para entrenar el modelo. No distingue razas ni especies. El modelo de árboles se entrenó con bosques de Estados Unidos y estas imágenes vienen de ese mismo proyecto, así que en huertas o selva en México puede rendir distinto. Las fotos de CrackForest se tomaron cerca del suelo, no desde drone.
 
 ## Límites que conviene conocer
@@ -64,6 +89,6 @@ Precisión: de lo que marcó, cuánto era correcto. Exhaustividad: de lo que hab
 python -m http.server 8000
 ```
 
-y abre http://localhost:8000. Sin compilación ni dependencias que instalar. Cada modelo (66 MB) se descarga la primera vez y queda guardado en el navegador. Con WebGPU el conteo es más rápido; sin él, unos 2 segundos por cada cuadro de 40 × 40 m.
+y abre http://localhost:8000. Sin compilación ni dependencias que instalar. Cada modelo (de 24 a 66 MB) se descarga la primera vez y queda guardado en el navegador. Con WebGPU el conteo es más rápido; sin él, unos 2 segundos por cada cuadro de 40 × 40 m.
 
 Los programas y modelos de terceros están en [AVISOS.md](AVISOS.md).

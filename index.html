@@ -40,8 +40,11 @@
     <fieldset id="metodo"><legend>¿Qué quieres contar?</legend>
       <label><input type="radio" name="met" value="arboles" checked><span><b>Árboles</b><small>Red neuronal entrenada con copas vistas desde arriba</small></span></label>
       <label><input type="radio" name="met" value="ganado"><span><b>Ganado</b><small>Red neuronal entrenada con vacas y otros animales grandes vistos desde drone</small></span></label>
+      <label><input type="radio" name="met" value="vehiculos"><span><b>Vehículos</b><small>Red neuronal entrenada con autos vistos desde arriba</small></span></label>
       <label><input type="radio" name="met" value="plantas"><span><b>Plantas de cultivo</b><small>Separa lo verde del suelo y divide las que se tocan</small></span></label>
-      <label><input type="radio" name="met" value="ejemplos"><span><b>Otra cosa, por ejemplos</b><small>Encierra 3 o más objetos y busca los parecidos: aves, pacas, tinacos…</small></span></label></fieldset>
+      <label><input type="radio" name="met" value="ejemplos"><span><b>Otra cosa, por ejemplos</b><small>Encierra 3 o más objetos y busca los parecidos: aves, pacas, tinacos…</small></span></label>
+      <div id="tusModelos" hidden><p class="sub">Tus modelos</p><div id="propios"></div></div></fieldset>
+    <input id="archModelo" type="file" multiple accept=".tvmodelo,.onnx" class="oculto"><label for="archModelo" class="enlace">Cargar un modelo desde un archivo</label>
     <div id="cajaDiam"><label for="diam">Diámetro de cada planta (cm)</label><input id="diam" type="number" min="0.5" step="any" value="40"></div>
     <div id="cajaEjemplos" hidden><button id="marcar" class="boton">Marcar ejemplos en la imagen</button> <span id="nEj" class="nota">0 marcados</span></div>
     <label for="umbral">Sensibilidad <output id="umbralV"></output></label><input id="umbral" type="range" min="0" max="100" value="50">
@@ -54,6 +57,13 @@
         <ul id="tipos"></ul><button id="clasificar" class="boton" disabled>Clasificar el resto</button><p class="nota" id="notaTipos"></p></details>
       <div class="fila"><button class="boton" id="expCsv">CSV</button><button class="boton" id="expGeo">GeoJSON</button><button class="boton" id="expPng1">Imagen</button></div>
     </div>
+    <details id="cajaEntrenar"><summary>Entrenar un modelo propio</summary>
+      <p class="nota">Corrige el conteo con Agregar y Quitar hasta que no falte ni sobre nada. Si la imagen es grande, dibuja una zona y corrige solo ahí. Si creaste tipos, el modelo aprende a distinguirlos.</p>
+      <label for="nombreModelo">Nombre</label><input id="nombreModelo" placeholder="P. ej. Agave joven" autocomplete="off">
+      <label for="partir">Partir de</label><select id="partir"></select>
+      <div class="fila"><button id="entrenar" class="boton principal" disabled>Entrenar</button><button id="cancelar2" class="boton" hidden>Cancelar</button></div>
+      <p id="notaEntreno" role="status"></p>
+      <p class="nota">El modelo se guarda en este navegador. Descárgalo para respaldarlo o usarlo en otro equipo.</p></details>
   </section>
 
   <section class="hoja" data-h="indices" hidden>

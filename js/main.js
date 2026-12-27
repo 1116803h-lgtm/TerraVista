@@ -1,7 +1,8 @@
 import { FuenteFoto, FuenteTiff, FuenteJuego, asignarBandas, gsdFoto } from './raster.js';
 import { BANDAS, INDICES, calcular, percentiles, estadistica, clasesDe, tabla, degradado } from './indices.js';
 import { compilar } from './formula.js';
-import { MODELOS, detectar } from './detectar.js';
+import { MODELOS, BASES, detectar, detectarPropio, entrenarModelo } from './detectar.js';
+import { listar, guardar, borrar, muestrasDe, exportar, importar } from './modelos.js';
 import { contarManchas, modeloColor, otsu } from './manchas.js';
 import { buscarGrietas } from './grietas.js';
 import { rasgos, entrenar, validar } from './tipos.js';
@@ -14,7 +15,7 @@ if ('serviceWorker' in navigator && window.isSecureContext && !new URLSearchPara
     await navigator.serviceWorker.ready; if (!window.crossOriginIsolated && !sessionStorage.tvIso && !S.fuente && !S.ocupado) { sessionStorage.tvIso = 1; location.reload(); } }).catch(() => {});
 }
 
-const S = { fuente: null, archivos: [], roles: {}, vista: null, base: null, zona: null, dib: null, items: [], ejemplos: [], que: '', tipos: [], tipoSel: null,
+const S = { fuente: null, archivos: [], roles: {}, vista: null, base: null, zona: null, dib: null, items: [], ejemplos: [], que: '', tipos: [], tipoSel: null, propios: [], contado: null,
   indice: null, valores: null, capaInd: null, grietas: null, capaG: null, modo: 'mover', t: { s: 1, x: 0, y: 0 }, parche: null, ocupado: false, cancel: false, arr: null, hoja: 'contar' };
 
 /* ---------- mensajes ---------- */
@@ -27,7 +28,7 @@ async function tarea(f) {
 }
 function botones() {
   const h = !!S.fuente && !S.ocupado; for (const i of ['contar', 'grietas', 'indice', 'alinear']) $(i).disabled = !h;
-  $('cancelar').hidden = !(S.ocupado && S.hoja === 'contar'); $('clasificar').disabled = !h || new Set(S.items.filter(i => i.manual).map(i => i.tipo)).size < 2;
+  $('cancelar').hidden = $('cancelar2').hidden = !(S.ocupado && S.hoja === 'contar'); $('entrenar').disabled = !h; $('clasificar').disabled = !h || new Set(S.items.filter(i => i.manual).map(i => i.tipo)).size < 2;
 }
 
 /* ---------- abrir ---------- */
@@ -116,18 +117,18 @@ function detalle() {
     try { const r = await f.leer(x0, y0, x1, y1, w, h); if (S.fuente !== f || S.t.s !== t.s || S.t.x !== t.x || S.t.y !== t.y) return; S.parche = { c: aCanvas(r, S.rgb), x0, y0, x1, y1, cl }; pintar(); } catch (e) { console.warn(e); }
   }, 220);
 }
-const AYUDA = { zona: 'Haz clic en cada vértice. Doble clic para cerrar la zona.', agregar: 'Haz clic donde falte un objeto.', quitar: 'Haz clic sobre lo que quieras quitar.', ejemplo: 'Arrastra para encerrar cada objeto, ajustado a su contorno. Marca al menos 3.', etiquetar: 'Haz clic en los objetos de este tipo.' };
+const AYUDA = { zona: 'Haz clic en cada vértice. Doble clic para cerrar la zona.', agregar: 'Haz clic donde falte un objeto, o arrastra para encerrarlo y darle su tamaño.', quitar: 'Haz clic sobre lo que quieras quitar.', ejemplo: 'Arrastra para encerrar cada objeto, ajustado a su contorno. Marca al menos 3.', etiquetar: 'Haz clic en los objetos de este tipo.' };
 function modo(m) { S.modo = m; if (m !== 'zona') S.dib = null; document.querySelectorAll('#herramientas [data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m)); cv.classList.toggle('cruz', m !== 'mover'); pista(AYUDA[m]); if (m !== 'etiquetar' && S.tipoSel) { S.tipoSel = null; listaTipos(); } pintar(); }
 
 const dedos = new Map();
 cv.addEventListener('pointerdown', e => { if (!S.fuente) return; cv.setPointerCapture(e.pointerId); dedos.set(e.pointerId, [e.offsetX, e.offsetY]); const [x, y] = aImg(e.offsetX, e.offsetY);
-  S.arr = dedos.size > 1 ? null : { px: e.offsetX, py: e.offsetY, t: { ...S.t }, caja: S.modo === 'ejemplo' && e.button === 0 ? { x0: x, y0: y, x1: x, y1: y, ax: x, ay: y } : null, movio: false }; });
+  S.arr = dedos.size > 1 ? null : { px: e.offsetX, py: e.offsetY, t: { ...S.t }, caja: (S.modo === 'ejemplo' || (S.modo === 'agregar' && S.hoja === 'contar')) && e.button === 0 ? { x0: x, y0: y, x1: x, y1: y, ax: x, ay: y } : null, movio: false }; });
 cv.addEventListener('pointermove', e => { if (!S.fuente) return; const [x, y] = aImg(e.offsetX, e.offsetY); estado(x, y);
   if (dedos.has(e.pointerId) && dedos.size === 2) { const [a, b] = [...dedos.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); dedos.set(e.pointerId, [e.offsetX, e.offsetY]); const [c, d] = [...dedos.values()]; acercar((c[0] + d[0]) / 2, (c[1] + d[1]) / 2, Math.hypot(c[0] - d[0], c[1] - d[1]) / (d0 || 1)); return; }
   const r = S.arr; if (!r) return; if (Math.hypot(e.offsetX - r.px, e.offsetY - r.py) > 4) r.movio = true;
   if (r.caja) Object.assign(r.caja, { x0: Math.min(x, r.caja.ax), x1: Math.max(x, r.caja.ax), y0: Math.min(y, r.caja.ay), y1: Math.max(y, r.caja.ay) }); else if (r.movio) S.t = { s: r.t.s, x: r.t.x + e.offsetX - r.px, y: r.t.y + e.offsetY - r.py }; pintar(); });
 const suelta = e => { const r = S.arr; dedos.delete(e.pointerId); S.arr = null; if (!r || !S.fuente || e.type === 'pointercancel') return pintar();
-  if (r.caja) { const b = r.caja; if ((b.x1 - b.x0) * S.t.s > 3 && (b.y1 - b.y0) * S.t.s > 3) { S.ejemplos.push(b); $('nEj').textContent = `${S.ejemplos.length} marcados`; } } else if (!r.movio && e.button === 0) clic(...aImg(e.offsetX, e.offsetY)); pintar(); };
+  if (r.caja && !(S.modo === 'agregar' && !r.movio)) { const b = r.caja; if ((b.x1 - b.x0) * S.t.s > 3 && (b.y1 - b.y0) * S.t.s > 3) { if (S.modo === 'agregar') { agregar(b.x0, b.y0, b.x1, b.y1); return pintar(); } S.ejemplos.push(b); $('nEj').textContent = `${S.ejemplos.length} marcados`; } } else if (!r.movio && e.button === 0) clic(...aImg(e.offsetX, e.offsetY)); pintar(); };
 cv.addEventListener('pointerup', suelta); cv.addEventListener('pointercancel', suelta);
 cv.addEventListener('dblclick', () => { if (S.modo === 'zona' && S.dib) cerrarZona(); });
 cv.addEventListener('wheel', e => { e.preventDefault(); if (S.fuente) acercar(e.offsetX, e.offsetY, Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0016))); }, { passive: false });
@@ -138,13 +139,14 @@ function estado(x, y) {
   if (f.geo) { const [a, b] = f.geo.xy(x, y); t = f.geo.geografico ? `${b.toFixed(6)}, ${a.toFixed(6)}` : `E ${nf(a, 2)}  N ${nf(b, 2)}`; }
   if (S.valores && S.hoja === 'indices') { const v = S.valores[Math.floor(y / f.alto * V.h) * V.w + Math.floor(x / f.ancho * V.w)]; if (v === v) t += `   ${S.indice.id} ${v.toFixed(3)}`; } $('estado').textContent = t;
 }
+function agregar(x0, y0, x1, y1) { S.items.push({ x0, y0, x1, y1, p: null, aMano: true, tipo: null }); S.que ||= 'objetos'; resumen(); }
 function clic(x, y) {
   if (S.modo === 'zona') { (S.dib ??= []).push([x, y]); return; }
   const cerca = L => { let b = null, bd = Infinity; for (const it of L) { const X = (it.x0 + it.x1) / 2, Y = (it.y0 + it.y1) / 2, d = Math.hypot(X - x, Y - y), r = Math.max(it.x1 - it.x0, it.y1 - it.y0) / 2 + 6 / S.t.s; if (d < r && d < bd) { bd = d; b = it; } } return b; };
   if (S.modo === 'quitar' && S.hoja === 'pavimento' && S.grietas) { let b = null, bd = 14 / S.t.s; for (const q of S.grietas) for (const [a, c] of q.pts) { const d = Math.hypot(a - x, c - y); if (d < bd) { bd = d; b = q; } } if (b) { S.grietas = S.grietas.filter(q => q !== b); resumenPav(); } return; }
   if (S.hoja !== 'contar') return;
   if (S.modo === 'quitar') { const b = cerca(S.items); if (b) { S.items = S.items.filter(i => i !== b); resumen(); } }
-  if (S.modo === 'agregar') { const d = S.items.length ? mediana(S.items.map(i => (i.x1 - i.x0 + i.y1 - i.y0) / 2)) : 30 / S.t.s; S.items.push({ x0: x - d / 2, y0: y - d / 2, x1: x + d / 2, y1: y + d / 2, p: null, aMano: true, tipo: null }); S.que ||= 'objetos'; resumen(); }
+  if (S.modo === 'agregar') { const d = S.items.length ? mediana(S.items.map(i => (i.x1 - i.x0 + i.y1 - i.y0) / 2)) : 30 / S.t.s; agregar(x - d / 2, y - d / 2, x + d / 2, y + d / 2); }
   if (S.modo === 'etiquetar' && S.tipoSel) { const b = cerca(S.items); if (b) { if (b.manual && b.tipo === S.tipoSel) { b.manual = false; b.tipo = null; } else { b.manual = true; b.tipo = S.tipoSel; b.pt = null; } listaTipos(); resumen(); } }
 }
 const mediana = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
@@ -157,12 +159,16 @@ function areaPx() { let n = 0; for (const v of mascara()) n += v; return n * (S.
 
 /* ---------- contar ---------- */
 const metodo = () => document.querySelector('[name=met]:checked').value;
-function verMetodo() { const m = metodo(); $('cajaDiam').hidden = m !== 'plantas'; $('cajaEjemplos').hidden = m !== 'ejemplos'; if (S.modo === 'ejemplo' && m !== 'ejemplos') modo('mover'); }
+function verMetodo() { const m = metodo(); $('cajaDiam').hidden = m !== 'plantas'; $('cajaEjemplos').hidden = m !== 'ejemplos'; document.querySelectorAll('#propios .acciones').forEach(d => d.hidden = d.dataset.de !== m); if (S.modo === 'ejemplo' && m !== 'ejemplos') modo('mover'); }
 const contar = () => tarea(async () => {
-  const m = metodo(), s = $('umbral').value / 100, f = S.fuente, op = { cancelado: () => S.cancel, avance }; let it; modo('mover');
-  if (MODELOS[m]) {
+  const m = metodo(), s = $('umbral').value / 100, f = S.fuente, op = { cancelado: () => S.cancel, avance }, propio = S.propios.find(x => m === `propio:${x.id}`); let it, tipos = []; modo('mover');
+  if (propio) {
+    if (f.nb < 3) throw new Error('Este modelo necesita una imagen a color.'); const g = gsd(), op2 = { gsd: g, ...op };
+    const r = propio.archivo ? await detectar(f, S.rgb, region(), { ...propio, iou: 0.45 }, { ...op2, umbral: 0.02 + 0.56 * (1 - s) }) : await detectarPropio(f, S.rgb, region(), propio, { ...op2, umbral: 0.05 + 0.5 * (1 - s) });
+    if (r.cancelado) return; it = r.items; S.que = propio.clases.length > 1 ? 'objetos' : propio.clases[0]; if (propio.clases.length > 1) tipos = propio.clases;
+  } else if (MODELOS[m]) {
     if (f.nb < 3) throw new Error('Este modelo necesita una imagen a color.'); const g = gsd(), M = MODELOS[m]; if (g > 0.4) pista(`Con ${nf(g * 100)} cm por píxel el modelo pierde precisión; trabaja mejor a 10 cm o menos.`, true);
-    const r = await detectar(f, S.rgb, region(), M, { gsd: g, umbral: 0.02 + 2 * M.umbral * (1 - s), ...op }); if (r.cancelado) return; it = r.items; S.que = m === 'ganado' ? 'animales' : 'árboles';
+    const r = await detectar(f, S.rgb, region(), M, { gsd: g, umbral: 0.02 + 2 * M.umbral * (1 - s), ...op }); if (r.cancelado) return; it = r.items; S.que = { arboles: 'árboles', ganado: 'animales', vehiculos: 'vehículos' }[m];
   } else if (m === 'plantas') {
     const d = parseFloat($('diam').value) / 100 / gsd(); if (!(d > 0)) throw new Error('Escribe el diámetro aproximado de la planta.'); if (d < 4) throw new Error(`Una planta de ese tamaño mide solo ${nf(d, 1)} píxeles en esta imagen. Hace falta volar más bajo.`);
     const R = S.roles, nir = R.N !== undefined && R.R !== undefined; if (!nir && f.nb < 3) throw new Error('Hace falta una imagen a color, o rojo e infrarrojo.');
@@ -171,7 +177,7 @@ const contar = () => tarea(async () => {
     it = await contarManchas(f, region(), d, (B, i) => v(B, i) > u, op); S.que = 'plantas';
   } else {
     if (S.ejemplos.length < 3) throw new Error('Marca al menos 3 ejemplos del objeto que buscas.'); it = await porEjemplos(s, op); S.que = 'objetos'; }
-  if (S.cancel) return; S.items = it.filter(enZona).map(i => ({ ...i, tipo: null })); S.tipos = []; listaTipos(); resumen(); $('resConteo').scrollIntoView({ block: 'nearest' }); if (!S.items.length) pista('No se encontró nada con estos ajustes. Sube la sensibilidad o revisa el tamaño de píxel.', true);
+  if (S.cancel) return; S.items = it.filter(enZona).map(({ c, ...i }) => ({ ...i, tipo: tipos[c] ?? null })); S.tipos = [...new Set(S.items.map(i => i.tipo).filter(Boolean))].slice(0, COLORES.length - 1).map((nombre, i) => ({ nombre, color: COLORES[i + 1] })); S.contado = m; $('partir').value = propio && !propio.archivo ? m : BASES[m] ? m : 'general'; $('nombreModelo').value = propio && !propio.archivo ? propio.nombre : ''; listaTipos(); resumen(); $('resConteo').scrollIntoView({ block: 'nearest' }); if (!S.items.length) pista('No se encontró nada con estos ajustes. Sube la sensibilidad o revisa el tamaño de píxel.', true);
 });
 async function porEjemplos(s, op) {
   const f = S.fuente, { r, g, b, lo, hi } = S.rgb, n = (v, k) => (v - lo[k]) / (hi[k] - lo[k] || 1), C = (B, i) => [n(B[r][i], 0), n(B[g][i], 1), n(B[b][i], 2)].map(v => Math.min(0.999, Math.max(0, v)));
@@ -187,6 +193,40 @@ function resumen() {
   const L = S.items, g = parseFloat($('gsd').value) / 100; $('resConteo').hidden = false; $('total').textContent = nf(L.length); $('queSon').textContent = S.que; let t = '';
   if (g && L.length) { const ar = areaPx() * g * g, d = L.map(i => (i.x1 - i.x0 + i.y1 - i.y0) / 2 * g); t = `${nf(L.length / ar * 10000, 1)} por hectárea en ${superficie(ar)}. Diámetro mediano: ${nf(mediana(d), 2)} m.`; } $('detalle').textContent = t; botones(); listaTipos(); pintar();
 }
+
+/* ---------- modelos propios ---------- */
+const fecha = t => new Date(t).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
+const nuevoId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+function descripcion(m) {
+  if (m.archivo) return `Modelo externo, ${m.clases.length > 1 ? `${m.clases.length} clases` : m.clases[0]}`; const n = m.fotos.reduce((s, f) => s + f.objetos, 0);
+  return `${nf(n)} ejemplos de ${m.fotos.length} ${m.fotos.length === 1 ? 'imagen' : 'imágenes'}${m.clases.length > 1 ? `: ${m.clases.join(', ')}` : ''}. ${fecha(m.fecha)}`;
+}
+async function listaModelos(elige) {
+  try { S.propios = await listar(); } catch { S.propios = []; } const act = elige ? `propio:${elige}` : metodo();
+  $('propios').replaceChildren(...S.propios.map(m => {
+    const v = `propio:${m.id}`, l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span'), b = document.createElement('b'), t = document.createElement('small'), d = document.createElement('div'), caja = document.createElement('div');
+    Object.assign(r, { type: 'radio', name: 'met', value: v, checked: v === act }); r.onchange = verMetodo; b.textContent = m.nombre; t.textContent = descripcion(m); s.append(b, t); l.append(r, s); d.className = 'fila acciones'; d.dataset.de = v;
+    if (m.archivo) { const q = document.createElement('label'), i = document.createElement('input'); q.textContent = 'cm por píxel del modelo '; Object.assign(i, { type: 'number', min: 0.1, step: 'any', value: +(m.gsd * 100).toFixed(3) }); i.onchange = async () => { if (i.value > 0) { m.gsd = i.value / 100; await guardar(m); } }; q.append(i); d.append(q); }
+    const e = document.createElement('button'), x = document.createElement('button'); e.className = x.className = 'boton'; e.type = x.type = 'button'; e.textContent = 'Descargar'; e.onclick = async () => (m.archivo ? descargar(`${limpio(m.nombre)}.onnx`, m.archivo) : descargar(`${limpio(m.nombre)}.tvmodelo`, exportar(m, await muestrasDe(m.id))));
+    x.textContent = 'Borrar'; x.onclick = async () => { if (!x.dataset.si) { x.dataset.si = 1; x.textContent = '¿Borrar? Toca otra vez'; setTimeout(() => { delete x.dataset.si; x.textContent = 'Borrar'; }, 4000); return; } await borrar(m.id); if (metodo() === v) document.querySelector('[name=met][value=arboles]').checked = true; await listaModelos(); };
+    d.append(e, x); caja.append(l, d); return caja; }));
+  $('tusModelos').hidden = !S.propios.length; const p = $('partir').value;
+  $('partir').replaceChildren(...Object.entries(BASES).map(([k, b]) => new Option(b.nombre, k)), ...S.propios.filter(m => !m.archivo).map(m => new Option(`Seguir entrenando: ${m.nombre}`, `propio:${m.id}`))); $('partir').value = p || 'arboles'; if ($('partir').selectedIndex < 0) $('partir').value = 'general'; verMetodo();
+}
+async function cargarModelos(lista) {
+  try { let ult; for (const a of lista) { const { modelo, muestras } = await importar(a); modelo.id = ult = nuevoId(); await guardar(modelo, muestras); } await listaModelos(ult); pista('Modelo cargado. Ya aparece en la lista.'); } catch (e) { pista(e.message, true); }
+}
+const entrenarAqui = () => tarea(async () => {
+  const f = S.fuente, nota = $('notaEntreno'); nota.textContent = ''; if (f.nb < 3) throw new Error('Para entrenar hace falta una imagen a color.');
+  const L = S.items.filter(enZona), g = gsd(), p = $('partir').value, previo = S.propios.find(m => `propio:${m.id}` === p), nombre = $('nombreModelo').value.trim() || previo?.nombre; if (L.length < 8) throw new Error(`Hay ${L.length} objetos marcados y se necesitan al menos 8. Agrega los que falten con la herramienta Agregar.`);
+  if (!nombre) { $('nombreModelo').focus(); throw new Error('Escribe un nombre para tu modelo.'); }
+  const conTipo = L.some(i => i.tipo), sin = L.filter(i => !i.tipo).length; if (conTipo && sin) throw new Error(`Faltan ${sin} objetos por asignar a un tipo. Etiquétalos o usa Clasificar el resto.`);
+  const suyo = i => i.tipo || (previo?.clases.length === 1 ? previo.clases[0] : nombre), clases = [...new Set([...(previo?.clases || []), ...L.map(suyo)])]; modo('mover');
+  const r = await entrenarModelo(f, S.rgb, region(), { items: L.map(i => ({ x0: i.x0, y0: i.y0, x1: i.x1, y1: i.y1, c: clases.indexOf(suyo(i)) })), clases, base: previo?.base || p, previo, muestras: previo ? await muestrasDe(previo.id) : [], gsd: g, enZona: (x, y) => x >= 0 && y >= 0 && x < f.ancho && y < f.alto && (!S.zona || dentro(S.zona, x, y)), cancelado: () => S.cancel, avance });
+  if (!r) return; const igual = previo && previo.nombre === nombre, m = { id: igual ? previo.id : nuevoId(), nombre, base: previo?.base || p, clases, cabeza: r.cabeza, gsd: r.gsd, fecha: Date.now(), fotos: [...(previo?.fotos || []), { nombre: f.nombre, objetos: L.length }], prueba: r.prueba };
+  avance('Guardando tu modelo…'); await guardar(m, [r.muestras]); await listaModelos(m.id); $('nombreModelo').value = nombre; $('partir').value = `propio:${m.id}`; const q = r.prueba, dice = c => `encontró ${c.ok} de ${c.reales} y marcó ${c.sobran} de más`;
+  nota.textContent = q ? `Guardado. Prueba con ${q.reales} objetos que no usó para aprender: ${dice(q)}.${q.antes ? ` ${previo ? 'Tu versión anterior' : 'El modelo original'} ${dice(q.antes)}.` : ''}${q.antes && q.f1 < q.antes.f1 - 0.02 ? ' En esta prueba no mejoró: corrige otra imagen y sigue entrenando.' : ''}` : 'Guardado. Con 20 objetos o más también se mide su acierto.';
+});
 
 /* ---------- tipos ---------- */
 function listaTipos() {
@@ -291,13 +331,14 @@ const M = document.querySelector('main'); addEventListener('dragover', e => { e.
 document.querySelectorAll('#pestanas button').forEach(b => b.onclick = () => { S.hoja = b.dataset.t; document.querySelectorAll('#pestanas button').forEach(x => x.setAttribute('aria-selected', x === b)); document.querySelectorAll('.hoja').forEach(h => h.hidden = h.dataset.h !== S.hoja); if (S.modo !== 'zona') modo('mover'); botones(); pintar(); });
 document.querySelectorAll('#herramientas [data-m]').forEach(b => b.onclick = () => modo(b.dataset.m)); $('ajustar').onclick = ajustar; $('borraZona').onclick = () => { S.zona = null; $('borraZona').hidden = true; if (S.valores) resumenIndice(); if (S.items.length) resumen(); pintar(); };
 document.querySelectorAll('[name=met]').forEach(r => r.onchange = verMetodo); $('umbral').oninput = () => $('umbralV').textContent = `${$('umbral').value} %`; $('umbral').oninput();
-$('contar').onclick = contar; $('cancelar').onclick = () => { S.cancel = true; }; $('marcar').onclick = () => { S.ejemplos = []; $('nEj').textContent = '0 marcados'; modo('ejemplo'); };
+$('contar').onclick = contar; $('cancelar').onclick = $('cancelar2').onclick = () => { S.cancel = true; }; $('marcar').onclick = () => { S.ejemplos = []; $('nEj').textContent = '0 marcados'; modo('ejemplo'); };
 $('gsd').onchange = () => { avisoPav(); if (S.fuente && $('gsd').value) S.fuente.gsd = $('gsd').value / 100; if (S.items.length) resumen(); if (S.valores) resumenIndice(); }; $('calcGsd').onclick = () => { const a = +$('altura').value, f = +$('focal').value; if (!(a > 0 && f > 0) || !S.fuente) return pista('Escribe la altura y la focal.', true); $('gsd').value = +(gsdFoto(a, f, S.fuente.ancho, S.fuente.alto) * 100).toFixed(3); $('gsd').onchange(); };
 $('escala').onchange = rehacer; $('calcular').onclick = calcularFormula; $('formula').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); calcularFormula(); } };
 $('paletaF').onchange = () => { if (S.indice?.propia) { S.indice.paleta = $('paletaF').value; pintaIndice(); resumenIndice(); } };
 $('guardarF').onclick = () => { const nombre = $('nombreF').value.trim(), texto = $('formula').value.trim(); if (!nombre || !texto) { $('errorF').textContent = 'Para guardarla escribe la fórmula y un nombre.'; return; } localStorage.tvFormulas = JSON.stringify([...guardadas().filter(g => g.nombre !== nombre), { nombre, texto }]); $('errorF').textContent = ''; listaCapas(); $('guardadas').value = guardadas().length - 1; };
 $('guardadas').onchange = e => { const g = guardadas()[e.target.value]; if (g) { $('nombreF').value = g.nombre; $('formula').value = g.texto; } }; $('borrarF').onclick = () => { const i = $('guardadas').value; if (i === '') return; localStorage.tvFormulas = JSON.stringify(guardadas().filter((_, k) => k !== +i)); listaCapas(); };
 $('combinar').onclick = () => tarea(() => combinar(S.archivos)); $('mas').onchange = e => { const n = [...e.target.files]; e.target.value = ''; if (n.length) capas(n); }; $('alinear').onclick = () => tarea(alinear); $('indice').onchange = verIndice; $('rmin').onchange = $('rmax').onchange = () => { pintaIndice(); resumenIndice(); }; $('opac').oninput = pintar;
+$('entrenar').onclick = entrenarAqui; $('archModelo').onchange = e => { const a = [...e.target.files]; e.target.value = ''; if (a.length) cargarModelos(a); };
 $('agregarTipo').onclick = agregarTipo; $('nuevoTipo').onkeydown = e => { if (e.key === 'Enter') agregarTipo(); }; $('clasificar').onclick = clasificar; $('grietas').onclick = grietas;
 $('expCsv').onclick = () => { const L = filas(); if (L.length) descargar(`${base()}_conteo.csv`, csv([Object.keys(L[0]), ...L.map(Object.values)]), 'text/csv'); };
 $('expGeo').onclick = () => { if (!S.fuente.geo) return pista('La imagen no tiene georreferencia, así que no hay coordenadas que exportar. Usa el CSV.', true); const L = filas(); descargar(`${base()}_conteo.geojson`, geojson(S.items, S.fuente.geo, (_, i) => L[i]), 'application/geo+json'); };
@@ -305,4 +346,4 @@ $('expTif').onclick = () => { const V = S.vista, f = S.fuente; descargar(`${base
 $('expClases').onclick = () => descargar(`${base()}_${limpio(S.indice.id)}_clases.csv`, csv([['clase', 'desde', 'hasta', 'porcentaje', 'hectareas'], ...S.tabla.map(r => r.map(v => (typeof v === 'number' ? (Number.isFinite(v) ? +v.toFixed(4) : '') : v)))]), 'text/csv');
 $('expPav').onclick = () => { const geo = S.fuente.geo, g = S.gsdPav; descargar(`${base()}_grietas.csv`, csv([['id', 'x', 'y', 'largo', 'ancho_medio', 'unidad'], ...S.grietas.map((q, i) => { const x = (q.x0 + q.x1) / 2, y = (q.y0 + q.y1) / 2, [a, b] = geo ? geo.xy(x, y) : [x, y]; return [i + 1, +a.toFixed(3), +b.toFixed(3), +(q.largo * (g || 1)).toFixed(3), +(q.ancho * (g || 1)).toFixed(4), g ? 'm' : 'px']; })]), 'text/csv'); };
 for (const [i, n] of [['expPng1', 'conteo'], ['expPng2', 'indice'], ['expPng3', 'grietas']]) $(i).onclick = () => png(`${base()}_${n}.png`);
-new ResizeObserver(pintar).observe(cv); verMetodo(); listaIndices(); botones(); window.TV = S;
+new ResizeObserver(pintar).observe(cv); verMetodo(); listaIndices(); botones(); listaModelos(); window.TV = S;
