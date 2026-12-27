@@ -1,0 +1,53 @@
+# TerraVista
+
+Análisis de fotos de drone, ortofotos y levantamientos multiespectrales desde el navegador. No hay servidor: las imágenes se procesan en tu equipo y no se suben a ningún lado.
+
+**Abrir el programa:** https://1116803h-lgtm.github.io/TerraVista/
+
+## Qué hace
+
+| Función | Cómo | Estado |
+|---|---|---|
+| Contar árboles | Red neuronal DeepForest | Medido con imágenes anotadas |
+| Contar plantas de cultivo | Umbral automático de verdor (NDVI, o ExG con cámara normal) y separación de plantas que se tocan | Probado con una parcela simulada |
+| Contar otra cosa | Marcas 3 o más ejemplos y busca objetos de color y tamaño parecidos | Preliminar: conviene revisar el resultado |
+| Separar por especie o tipo | Etiquetas algunos objetos y clasifica el resto por color, textura y tamaño | Preliminar: sin validar con especies reales |
+| Índices | 21 índices según las bandas disponibles, con áreas por clase | Fórmulas comparadas con Awesome Spectral Indices |
+| Grietas en pavimento | Líneas delgadas más oscuras que su entorno | Medido con CrackForest |
+
+Todo conteo se puede limitar a una zona dibujada y corregir a mano (agregar y quitar).
+
+## Qué abre
+
+- **Fotos** JPG o PNG. Si traen altura y focal en sus metadatos, el tamaño de píxel se calcula solo. La altura es respecto al punto de despegue, y en fotos recortadas el cálculo no es válido: corrígelo a mano.
+- **Ortofotos GeoTIFF**, también grandes: se leen por partes. Reconoce UTM en WGS84, NAD83, Mexico ITRF92 e ITRF2008.
+- **Bandas sueltas** (Mavic 3M, Phantom 4 Multispectral, MicaSense): selecciona juntos los TIFF de una sola toma. El programa los alinea, y en cámaras DJI corrige ganancia, exposición e irradiancia con los metadatos.
+
+## Qué exporta
+
+CSV y GeoJSON con coordenadas y el valor del índice en cada objeto, GeoTIFF del índice, CSV de áreas por clase e imagen PNG.
+
+## Precisión medida
+
+| Prueba | Precisión | Exhaustividad |
+|---|---|---|
+| Árboles, bosque de coníferas a 10 cm/px (279 copas anotadas, IoU 0.4) | 73 % | 83 % |
+| Grietas, 118 fotos de CrackForest (tolerancia de 4 px) | 93 % | 74 % |
+
+Precisión: de lo que marcó, cuánto era correcto. Exhaustividad: de lo que había, cuánto encontró. El modelo de árboles se entrenó con bosques de Estados Unidos y estas imágenes vienen de ese mismo proyecto, así que en huertas o selva en México puede rendir distinto. Las fotos de CrackForest se tomaron cerca del suelo, no desde drone.
+
+## Límites que conviene conocer
+
+- NDVI y NDRE señalan plantas con problemas, pero no dicen cuál es la enfermedad: eso se confirma en campo.
+- La humedad del suelo no se mide con cámaras multiespectrales comunes. NDMI necesita SWIR, y el estrés hídrico se ve mejor con cámara térmica.
+- Para ver grietas finas hacen falta unos 3 mm por píxel o menos.
+
+## Usarlo en tu equipo
+
+```
+python -m http.server 8000
+```
+
+y abre http://localhost:8000. Sin compilación ni dependencias que instalar. El modelo (66 MB) se descarga la primera vez y queda guardado en el navegador. Con WebGPU el conteo es más rápido; sin él, unos 2 segundos por cada cuadro de 40 × 40 m.
+
+Los programas y modelos de terceros están en [AVISOS.md](AVISOS.md).

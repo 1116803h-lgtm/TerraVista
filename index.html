@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TerraVista</title>
+<meta name="description" content="Conteo de árboles y plantas, índices multiespectrales y grietas de pavimento en fotos de drone y ortofotos. Todo se procesa en tu navegador.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23123c3a'/><path d='M5 22l7-9 5 6 4-5 6 8z' fill='%23f0a33a'/></svg>">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<aside id="panel">
+  <header><h1>TerraVista</h1><p>Las imágenes se procesan en tu equipo y no se suben a ningún servidor.</p></header>
+
+  <section>
+    <div class="fila"><label class="boton principal" for="archivo">Abrir imagen</label>
+      <select id="ejemplo" aria-label="Abrir un ejemplo"><option value="">Ejemplos…</option><option value="ejemplos/bosque.jpg">Bosque, foto aérea (10 cm/px)</option><option value="ejemplos/parcela_simulada.tif">Parcela multiespectral simulada</option></select></div>
+    <input id="archivo" type="file" multiple accept=".tif,.tiff,.jpg,.jpeg,.png,.webp" class="oculto">
+    <p class="nota" id="ayudaArchivo">Foto de drone, ortofoto GeoTIFF, o varios TIFF de una sola toma, uno por banda.</p>
+    <select id="lista" hidden aria-label="Imagen activa"></select>
+    <div id="ficha" hidden>
+      <dl id="datos"></dl>
+      <div id="cajaGsd"><label for="gsd">Tamaño de píxel (cm)</label><input id="gsd" type="number" min="0.01" step="any">
+        <details><summary>Calcular con la altura de vuelo</summary>
+          <label for="altura">Altura sobre el terreno (m)</label><input id="altura" type="number" min="1" step="any">
+          <label for="focal">Focal equivalente a 35 mm (mm)</label><input id="focal" type="number" min="5" step="any" value="24">
+          <button id="calcGsd" class="boton">Calcular</button></details></div>
+      <details id="cajaBandas"><summary>Bandas <span id="avisoBandas"></span></summary><div id="bandas" class="rejilla"></div>
+        <label for="escala">Escala de reflectancia</label>
+        <select id="escala"><option value="1">0 a 1</option><option value="255">8 bits (255)</option><option value="10000">10 000 = 100 %</option><option value="32768">32 768 = 100 % (Metashape)</option><option value="65535">65 535 = 100 %</option></select>
+        <button id="alinear" class="boton" hidden>Alinear bandas</button></details>
+    </div>
+  </section>
+
+  <nav role="tablist" id="pestanas"><button role="tab" data-t="contar" aria-selected="true">Contar</button><button role="tab" data-t="indices" aria-selected="false">Índices</button><button role="tab" data-t="pavimento" aria-selected="false">Pavimento</button></nav>
+
+  <section class="hoja" data-h="contar">
+    <fieldset id="metodo"><legend>¿Qué quieres contar?</legend>
+      <label><input type="radio" name="met" value="arboles" checked><span><b>Árboles</b><small>Red neuronal entrenada con copas vistas desde arriba</small></span></label>
+      <label><input type="radio" name="met" value="plantas"><span><b>Plantas de cultivo</b><small>Separa lo verde del suelo y divide las que se tocan</small></span></label>
+      <label><input type="radio" name="met" value="ejemplos"><span><b>Otra cosa, por ejemplos</b><small>Encierra 3 o más objetos y busca los parecidos: ganado, vehículos, tinacos…</small></span></label></fieldset>
+    <div id="cajaDiam"><label for="diam">Diámetro de cada planta (cm)</label><input id="diam" type="number" min="0.5" step="any" value="40"></div>
+    <div id="cajaEjemplos" hidden><button id="marcar" class="boton">Marcar ejemplos en la imagen</button> <span id="nEj" class="nota">0 marcados</span></div>
+    <label for="umbral">Sensibilidad <output id="umbralV"></output></label><input id="umbral" type="range" min="0" max="100" value="50">
+    <div class="fila"><button id="contar" class="boton principal" disabled>Contar</button><button id="cancelar" class="boton" hidden>Cancelar</button></div>
+    <div id="resConteo" hidden>
+      <p class="cifra"><strong id="total">0</strong> <span id="queSon"></span></p><p class="nota" id="detalle"></p>
+      <details id="cajaTipos"><summary>Separar por especie o tipo</summary>
+        <p class="nota">Crea los tipos, etiqueta al menos 3 objetos de cada uno en la imagen y clasifica el resto por color, textura y tamaño.</p>
+        <div class="fila"><input id="nuevoTipo" placeholder="Nombre, p. ej. Mezquite" aria-label="Nombre del tipo"><button id="agregarTipo" class="boton">Agregar</button></div>
+        <ul id="tipos"></ul><button id="clasificar" class="boton" disabled>Clasificar el resto</button><p class="nota" id="notaTipos"></p></details>
+      <div class="fila"><button class="boton" id="expCsv">CSV</button><button class="boton" id="expGeo">GeoJSON</button><button class="boton" id="expPng1">Imagen</button></div>
+    </div>
+  </section>
+
+  <section class="hoja" data-h="indices" hidden>
+    <label for="indice">Índice</label><select id="indice"></select>
+    <p id="sirve"></p><p class="nota" id="faltan"></p>
+    <div id="resIndice" hidden>
+      <canvas id="histo" width="560" height="120" role="img" aria-label="Histograma del índice"></canvas>
+      <div id="rampa"></div><div class="fila rango"><input id="rmin" type="number" step="any" aria-label="Mínimo de la escala"><input id="rmax" type="number" step="any" aria-label="Máximo de la escala"></div>
+      <label for="opac">Opacidad</label><input id="opac" type="range" min="0" max="100" value="85">
+      <p id="estInd" class="nota"></p><table id="clases"></table><p class="nota" id="notaClases"></p>
+      <div class="fila"><button class="boton" id="expTif">GeoTIFF</button><button class="boton" id="expClases">CSV de clases</button><button class="boton" id="expPng2">Imagen</button></div>
+    </div>
+  </section>
+
+  <section class="hoja" data-h="pavimento" hidden>
+    <p>Busca grietas: líneas delgadas más oscuras que el asfalto o concreto que las rodea. Dibuja primero una zona que contenga solo la superficie de rodamiento.</p>
+    <p class="nota" id="avisoPav"></p>
+    <label for="sensPav">Sensibilidad</label><input id="sensPav" type="range" min="0" max="100" value="50">
+    <button id="grietas" class="boton principal" disabled>Buscar grietas</button>
+    <div id="resPav" hidden><p class="cifra"><strong id="largoG"></strong> <span>de grietas</span></p><table id="tablaPav"></table>
+      <p class="nota">Sombras, juntas y marcas de llanta pueden confundirse con grietas. Quita los errores con la herramienta Quitar.</p>
+      <div class="fila"><button class="boton" id="expPav">CSV</button><button class="boton" id="expPng3">Imagen</button></div></div>
+  </section>
+</aside>
+
+<main>
+  <canvas id="mapa" tabindex="0" aria-label="Imagen"></canvas>
+  <div id="vacio"><h2>Abre una foto de drone o una ortofoto</h2><p>También puedes arrastrarla aquí.</p></div>
+  <div id="herramientas" role="toolbar" aria-label="Herramientas" hidden>
+    <button data-m="mover" aria-pressed="true">Mover</button><button data-m="zona" aria-pressed="false">Zona</button><button data-m="agregar" aria-pressed="false">Agregar</button><button data-m="quitar" aria-pressed="false">Quitar</button><button id="borraZona" hidden>Borrar zona</button><button id="ajustar">Ver todo</button></div>
+  <div id="pista" role="status"></div>
+  <div id="progreso" hidden><span id="progTxt"></span><progress id="progBar" max="1" value="0"></progress></div>
+  <div id="estado"></div>
+</main>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
