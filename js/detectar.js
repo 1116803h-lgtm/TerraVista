@@ -2,6 +2,8 @@
 export const MODELOS = {
   arboles: { nombre: 'Árboles', url: 'modelos/arboles.onnx', peso: '66 MB', gsd: 0.10, lado: 400, umbral: 0.3, iou: 0.15,
     origen: 'DeepForest (Weecology, licencia MIT)' },
+  ganado: { nombre: 'Ganado', url: 'modelos/ganado.onnx', peso: '66 MB', gsd: 0.10, lado: 400, umbral: 0.26, iou: 0.15,
+    origen: 'DeepForest Livestock (Weecology)' },
 };
 
 let w = null, sig = 1; const espera = new Map(); let alAvance = null;

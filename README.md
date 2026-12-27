@@ -9,10 +9,11 @@ Análisis de fotos de drone, ortofotos y levantamientos multiespectrales desde e
 | Función | Cómo | Estado |
 |---|---|---|
 | Contar árboles | Red neuronal DeepForest | Medido con imágenes anotadas |
+| Contar ganado | Red neuronal DeepForest Livestock | Medido con fotos de drone anotadas |
 | Contar plantas de cultivo | Umbral automático de verdor (NDVI, o ExG con cámara normal) y separación de plantas que se tocan | Probado con una parcela simulada |
 | Contar otra cosa | Marcas 3 o más ejemplos y busca objetos de color y tamaño parecidos | Preliminar: conviene revisar el resultado |
 | Separar por especie o tipo | Etiquetas algunos objetos y clasifica el resto por color, textura y tamaño | Preliminar: sin validar con especies reales |
-| Índices | 21 índices según las bandas disponibles, con áreas por clase | Fórmulas comparadas con Awesome Spectral Indices |
+| Índices | 20 índices según las bandas disponibles, con áreas por clase | Fórmulas comparadas con Awesome Spectral Indices |
 | Grietas en pavimento | Líneas delgadas más oscuras que su entorno | Medido con CrackForest |
 
 Todo conteo se puede limitar a una zona dibujada y corregir a mano (agregar y quitar).
@@ -32,9 +33,10 @@ CSV y GeoJSON con coordenadas y el valor del índice en cada objeto, GeoTIFF del
 | Prueba | Precisión | Exhaustividad |
 |---|---|---|
 | Árboles, bosque de coníferas a 10 cm/px (279 copas anotadas, IoU 0.4) | 73 % | 83 % |
+| Ganado, 5 fotos de drone entre 13 y 80 m de altura (58 vacas anotadas, IoU 0.4) | 89 % | 83 % |
 | Grietas, 118 fotos de CrackForest (tolerancia de 4 px) | 93 % | 74 % |
 
-Precisión: de lo que marcó, cuánto era correcto. Exhaustividad: de lo que había, cuánto encontró. El modelo de árboles se entrenó con bosques de Estados Unidos y estas imágenes vienen de ese mismo proyecto, así que en huertas o selva en México puede rendir distinto. Las fotos de CrackForest se tomaron cerca del suelo, no desde drone.
+Precisión: de lo que marcó, cuánto era correcto. Exhaustividad: de lo que había, cuánto encontró. La prueba de ganado usa pocas fotos, todas de vacas en potreros de Países Bajos o Polonia, y parte de ese conjunto se usó para entrenar el modelo. No distingue razas ni especies. El modelo de árboles se entrenó con bosques de Estados Unidos y estas imágenes vienen de ese mismo proyecto, así que en huertas o selva en México puede rendir distinto. Las fotos de CrackForest se tomaron cerca del suelo, no desde drone.
 
 ## Límites que conviene conocer
 
@@ -48,6 +50,6 @@ Precisión: de lo que marcó, cuánto era correcto. Exhaustividad: de lo que hab
 python -m http.server 8000
 ```
 
-y abre http://localhost:8000. Sin compilación ni dependencias que instalar. El modelo (66 MB) se descarga la primera vez y queda guardado en el navegador. Con WebGPU el conteo es más rápido; sin él, unos 2 segundos por cada cuadro de 40 × 40 m.
+y abre http://localhost:8000. Sin compilación ni dependencias que instalar. Cada modelo (66 MB) se descarga la primera vez y queda guardado en el navegador. Con WebGPU el conteo es más rápido; sin él, unos 2 segundos por cada cuadro de 40 × 40 m.
 
 Los programas y modelos de terceros están en [AVISOS.md](AVISOS.md).

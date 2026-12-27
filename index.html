@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TerraVista</title>
-<meta name="description" content="Conteo de árboles y plantas, índices multiespectrales y grietas de pavimento en fotos de drone y ortofotos. Todo se procesa en tu navegador.">
+<meta name="description" content="Conteo de árboles, plantas y ganado, índices multiespectrales y grietas de pavimento en fotos de drone y ortofotos. Todo se procesa en tu navegador.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23123c3a'/><path d='M5 22l7-9 5 6 4-5 6 8z' fill='%23f0a33a'/></svg>">
 <link rel="stylesheet" href="css/app.css">
 </head>
@@ -14,7 +14,7 @@
 
   <section>
     <div class="fila"><label class="boton principal" for="archivo">Abrir imagen</label>
-      <select id="ejemplo" aria-label="Abrir un ejemplo"><option value="">Ejemplos…</option><option value="ejemplos/bosque.jpg">Bosque, foto aérea (10 cm/px)</option><option value="ejemplos/parcela_simulada.tif">Parcela multiespectral simulada</option></select></div>
+      <select id="ejemplo" aria-label="Abrir un ejemplo"><option value="">Ejemplos…</option><option value="ejemplos/bosque.jpg">Bosque, foto aérea (10 cm/px)</option><option value="ejemplos/potrero.jpg">Potrero con vacas, drone a 40 m</option><option value="ejemplos/parcela_simulada.tif">Parcela multiespectral simulada</option></select></div>
     <input id="archivo" type="file" multiple accept=".tif,.tiff,.jpg,.jpeg,.png,.webp" class="oculto">
     <p class="nota" id="ayudaArchivo">Foto de drone, ortofoto GeoTIFF, o varios TIFF de una sola toma, uno por banda.</p>
     <select id="lista" hidden aria-label="Imagen activa"></select>
@@ -37,8 +37,9 @@
   <section class="hoja" data-h="contar">
     <fieldset id="metodo"><legend>¿Qué quieres contar?</legend>
       <label><input type="radio" name="met" value="arboles" checked><span><b>Árboles</b><small>Red neuronal entrenada con copas vistas desde arriba</small></span></label>
+      <label><input type="radio" name="met" value="ganado"><span><b>Ganado</b><small>Red neuronal entrenada con vacas y otros animales grandes vistos desde drone</small></span></label>
       <label><input type="radio" name="met" value="plantas"><span><b>Plantas de cultivo</b><small>Separa lo verde del suelo y divide las que se tocan</small></span></label>
-      <label><input type="radio" name="met" value="ejemplos"><span><b>Otra cosa, por ejemplos</b><small>Encierra 3 o más objetos y busca los parecidos: ganado, vehículos, tinacos…</small></span></label></fieldset>
+      <label><input type="radio" name="met" value="ejemplos"><span><b>Otra cosa, por ejemplos</b><small>Encierra 3 o más objetos y busca los parecidos: aves, pacas, tinacos…</small></span></label></fieldset>
     <div id="cajaDiam"><label for="diam">Diámetro de cada planta (cm)</label><input id="diam" type="number" min="0.5" step="any" value="40"></div>
     <div id="cajaEjemplos" hidden><button id="marcar" class="boton">Marcar ejemplos en la imagen</button> <span id="nEj" class="nota">0 marcados</span></div>
     <label for="umbral">Sensibilidad <output id="umbralV"></output></label><input id="umbral" type="range" min="0" max="100" value="50">

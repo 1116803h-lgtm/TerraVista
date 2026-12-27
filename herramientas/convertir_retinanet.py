@@ -1,4 +1,4 @@
-# Convierte pesos RetinaNet de DeepForest (NEON.pt) a ONNX para el navegador.
+# Convierte pesos RetinaNet de DeepForest (archivo .pt con el state_dict) a ONNX para el navegador.
 # Uso: python convertir_retinanet.py NEON.pt ../modelos/arboles.onnx   (requiere torch, torchvision, onnx, onnxruntime)
 # Los pesos se guardan en 16 bits y se expanden a 32 al cargar: mitad de tamaño y misma precisión de cálculo.
 import torch,torchvision,onnx,numpy as np,sys

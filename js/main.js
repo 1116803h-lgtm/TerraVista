@@ -157,10 +157,10 @@ function areaPx() { let n = 0; for (const v of mascara()) n += v; return n * (S.
 const metodo = () => document.querySelector('[name=met]:checked').value;
 function verMetodo() { const m = metodo(); $('cajaDiam').hidden = m !== 'plantas'; $('cajaEjemplos').hidden = m !== 'ejemplos'; if (S.modo === 'ejemplo' && m !== 'ejemplos') modo('mover'); }
 const contar = () => tarea(async () => {
-  const m = metodo(), s = $('umbral').value / 100, f = S.fuente, op = { cancelado: () => S.cancel, avance }; let it, det = ''; modo('mover');
-  if (m === 'arboles') {
-    if (f.nb < 3) throw new Error('El modelo de árboles necesita una imagen a color.'); const g = gsd(), M = MODELOS.arboles; if (g > 0.4) pista(`Con ${nf(g * 100)} cm por píxel el modelo pierde precisión; trabaja mejor a 10 cm o menos.`, true);
-    const r = await detectar(f, S.rgb, region(), M, { gsd: g, umbral: 0.6 - s * 0.6 + 0.02, ...op }); if (r.cancelado) return; it = r.items; S.que = 'árboles'; det = '';
+  const m = metodo(), s = $('umbral').value / 100, f = S.fuente, op = { cancelado: () => S.cancel, avance }; let it; modo('mover');
+  if (MODELOS[m]) {
+    if (f.nb < 3) throw new Error('Este modelo necesita una imagen a color.'); const g = gsd(), M = MODELOS[m]; if (g > 0.4) pista(`Con ${nf(g * 100)} cm por píxel el modelo pierde precisión; trabaja mejor a 10 cm o menos.`, true);
+    const r = await detectar(f, S.rgb, region(), M, { gsd: g, umbral: 0.02 + 2 * M.umbral * (1 - s), ...op }); if (r.cancelado) return; it = r.items; S.que = m === 'ganado' ? 'animales' : 'árboles';
   } else if (m === 'plantas') {
     const d = parseFloat($('diam').value) / 100 / gsd(); if (!(d > 0)) throw new Error('Escribe el diámetro aproximado de la planta.'); if (d < 4) throw new Error(`Una planta de ese tamaño mide solo ${nf(d, 1)} píxeles en esta imagen. Hace falta volar más bajo.`);
     const R = S.roles, nir = R.N !== undefined && R.R !== undefined; if (!nir && f.nb < 3) throw new Error('Hace falta una imagen a color, o rojo e infrarrojo.');
