@@ -15,6 +15,7 @@ Análisis de fotos de drone, ortofotos y levantamientos multiespectrales desde e
 | Contar plantas de cultivo | Umbral automático de verdor (NDVI, o ExG con cámara normal) y separación de plantas que se tocan | Probado con una parcela simulada |
 | Contar otra cosa | Marcas 3 o más ejemplos y busca objetos de color y tamaño parecidos | Preliminar: conviene revisar el resultado |
 | Separar por especie o tipo | Etiquetas algunos objetos y clasifica el resto por color, textura y tamaño | Preliminar: sin validar con especies reales |
+| Área de copa | Traza el contorno de cada planta o árbol contado y calcula su superficie y la cobertura | Medido con una parcela simulada |
 | Índices | 20 índices según las bandas disponibles, con áreas por clase | Fórmulas comparadas con Awesome Spectral Indices |
 | Calculadora de bandas | Fórmulas propias con capas e índices de una o varias imágenes, con condiciones y fórmulas guardadas | Resultado comparado con NumPy; alineación probada con tomas simuladas |
 | Grietas en pavimento | Líneas delgadas más oscuras que su entorno | Medido con CrackForest |
@@ -54,7 +55,7 @@ La foto RGB no está calibrada como las bandas multiespectrales. Al mezclarlas, 
 
 ## Qué exporta
 
-CSV y GeoJSON con coordenadas y el valor del índice en cada objeto, GeoTIFF del índice, CSV de áreas por clase e imagen PNG.
+CSV y GeoJSON con coordenadas, el valor del índice y el área de copa de cada objeto (con su contorno en el GeoJSON), GeoTIFF del índice, CSV de áreas por clase e imagen PNG.
 
 ## Precisión medida
 
@@ -77,8 +78,11 @@ Entrenar sirve sobre todo para objetos nuevos o para imágenes distintas a las d
 
 Precisión: de lo que marcó, cuánto era correcto. Exhaustividad: de lo que había, cuánto encontró. La prueba de ganado usa pocas fotos, todas de vacas en potreros de Países Bajos o Polonia, y parte de ese conjunto se usó para entrenar el modelo. No distingue razas ni especies. El modelo de árboles se entrenó con bosques de Estados Unidos y estas imágenes vienen de ese mismo proyecto, así que en huertas o selva en México puede rendir distinto. Las fotos de CrackForest se tomaron cerca del suelo, no desde drone.
 
+En la parcela simulada, el área de copa sumó 686 m² y la real era 684 m².
+
 ## Límites que conviene conocer
 
+- El área de copa es la superficie vista desde arriba, no el índice de área foliar (LAI). Con pasto verde alrededor o copas en sombra el contorno se equivoca: revísalo en la imagen.
 - NDVI y NDRE señalan plantas con problemas, pero no dicen cuál es la enfermedad: eso se confirma en campo.
 - La humedad del suelo no se mide con cámaras multiespectrales comunes. NDMI necesita SWIR, y el estrés hídrico se ve mejor con cámara térmica.
 - Para ver grietas finas hacen falta unos 3 mm por píxel o menos.

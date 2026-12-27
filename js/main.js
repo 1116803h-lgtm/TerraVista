@@ -4,6 +4,7 @@ import { compilar } from './formula.js';
 import { MODELOS, BASES, detectar, detectarPropio, entrenarModelo } from './detectar.js';
 import { listar, guardar, borrar, muestrasDe, exportar, importar } from './modelos.js';
 import { contarManchas, modeloColor, otsu } from './manchas.js';
+import { medirCopas } from './copas.js';
 import { buscarGrietas } from './grietas.js';
 import { rasgos, entrenar, validar } from './tipos.js';
 import { descargar, csv, geojson, geotiff } from './exportar.js';
@@ -28,7 +29,7 @@ async function tarea(f) {
 }
 function botones() {
   const h = !!S.fuente && !S.ocupado; for (const i of ['contar', 'grietas', 'indice', 'alinear']) $(i).disabled = !h;
-  $('cancelar').hidden = $('cancelar2').hidden = !(S.ocupado && S.hoja === 'contar'); $('entrenar').disabled = !h; $('clasificar').disabled = !h || new Set(S.items.filter(i => i.manual).map(i => i.tipo)).size < 2;
+  $('cancelar').hidden = $('cancelar2').hidden = !(S.ocupado && S.hoja === 'contar'); $('entrenar').disabled = !h; $('copas').disabled = !h || !S.items.length; $('clasificar').disabled = !h || new Set(S.items.filter(i => i.manual).map(i => i.tipo)).size < 2;
 }
 
 /* ---------- abrir ---------- */
@@ -101,7 +102,7 @@ function dibujar(g, W, H, t, dpr, c) {
   g.lineWidth = 1.6 / t.s; const [vx0, vy0] = [(-t.x) / t.s, (-t.y) / t.s], vx1 = vx0 + W / t.s, vy1 = vy0 + H / t.s, ve = i => i.x1 > vx0 && i.x0 < vx1 && i.y1 > vy0 && i.y0 < vy1;
   if (S.hoja === 'contar') {
     for (const it of S.items) { if (!ve(it)) continue; const k = color(it), w = it.x1 - it.x0, h = it.y1 - it.y0, X = (it.x0 + it.x1) / 2, Y = (it.y0 + it.y1) / 2; g.strokeStyle = g.fillStyle = k; g.beginPath();
-      if (Math.max(w, h) * t.s < 9) { g.arc(X, Y, 2.4 / t.s, 0, 7); g.fill(); } else { g.ellipse(X, Y, w / 2, h / 2, 0, 0, 7); g.stroke(); if (it.manual) { g.beginPath(); g.arc(X, Y, 3 / t.s, 0, 7); g.fill(); } } }
+      if (Math.max(w, h) * t.s < 9) { g.arc(X, Y, 2.4 / t.s, 0, 7); g.fill(); } else { if (it.copa) { it.copa.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); } else g.ellipse(X, Y, w / 2, h / 2, 0, 0, 7); g.stroke(); if (it.manual) { g.beginPath(); g.arc(X, Y, 3 / t.s, 0, 7); g.fill(); } } }
     g.strokeStyle = '#fff'; g.setLineDash([5 / t.s, 4 / t.s]); for (const e of S.ejemplos) g.strokeRect(e.x0, e.y0, e.x1 - e.x0, e.y1 - e.y0); if (S.arr?.caja) { const b = S.arr.caja; g.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); } g.setLineDash([]);
   }
   if (S.hoja === 'pavimento' && S.grietas) { g.fillStyle = '#ff5a36'; for (const q of S.grietas) if (ve(q)) { const e = q.esc; g.beginPath(); for (const [x, y] of q.pts) g.rect(x, y, Math.max(e, 1.2 / t.s), Math.max(e, 1.2 / t.s)); g.fill(); } }
@@ -171,13 +172,20 @@ const contar = () => tarea(async () => {
     const r = await detectar(f, S.rgb, region(), M, { gsd: g, umbral: 0.02 + 2 * M.umbral * (1 - s), ...op }); if (r.cancelado) return; it = r.items; S.que = { arboles: 'árboles', ganado: 'animales', vehiculos: 'vehículos' }[m];
   } else if (m === 'plantas') {
     const d = parseFloat($('diam').value) / 100 / gsd(); if (!(d > 0)) throw new Error('Escribe el diámetro aproximado de la planta.'); if (d < 4) throw new Error(`Una planta de ese tamaño mide solo ${nf(d, 1)} píxeles en esta imagen. Hace falta volar más bajo.`);
-    const R = S.roles, nir = R.N !== undefined && R.R !== undefined; if (!nir && f.nb < 3) throw new Error('Hace falta una imagen a color, o rojo e infrarrojo.');
-    const v = nir ? (B, i) => (B[R.N][i] - B[R.R][i]) / (B[R.N][i] + B[R.R][i]) : (B, i) => { const a = B[S.rgb.r][i], b = B[S.rgb.g][i], c = B[S.rgb.b][i]; return (2 * b - a - c) / (a + b + c + 1); };
-    const mz = mascara(), mu = []; for (let i = 0; i < mz.length; i++) if (mz[i]) mu.push(v(S.vista.bandas, i)); const p = percentiles(mu, [0.02, 0.98]), u = otsu(mu.filter(x => x >= p[0] && x <= p[1])) + (0.5 - s) * (p[1] - p[0]) * 0.8;
+    const { v, u } = verdor(s);
     it = await contarManchas(f, region(), d, (B, i) => v(B, i) > u, op); S.que = 'plantas';
   } else {
     if (S.ejemplos.length < 3) throw new Error('Marca al menos 3 ejemplos del objeto que buscas.'); it = await porEjemplos(s, op); S.que = 'objetos'; }
   if (S.cancel) return; S.items = it.filter(enZona).map(({ c, ...i }) => ({ ...i, tipo: tipos[c] ?? null })); S.tipos = [...new Set(S.items.map(i => i.tipo).filter(Boolean))].slice(0, COLORES.length - 1).map((nombre, i) => ({ nombre, color: COLORES[i + 1] })); S.contado = m; $('partir').value = propio && !propio.archivo ? m : BASES[m] ? m : 'general'; $('nombreModelo').value = propio && !propio.archivo ? propio.nombre : ''; listaTipos(); resumen(); $('resConteo').scrollIntoView({ block: 'nearest' }); if (!S.items.length) pista('No se encontró nada con estos ajustes. Sube la sensibilidad o revisa el tamaño de píxel.', true);
+});
+// Qué tan verde es un píxel (NDVI con infrarrojo; exceso de verde con cámara normal) y desde qué valor se toma como vegetación
+function verdor(s = 0.5) {
+  const f = S.fuente, R = S.roles, nir = R.N !== undefined && R.R !== undefined; if (!nir && f.nb < 3) throw new Error('Hace falta una imagen a color, o rojo e infrarrojo.');
+  const v = nir ? (B, i) => (B[R.N][i] - B[R.R][i]) / (B[R.N][i] + B[R.R][i]) : (B, i) => { const a = B[S.rgb.r][i], b = B[S.rgb.g][i], c = B[S.rgb.b][i]; return (2 * b - a - c) / (a + b + c + 1); };
+  const mz = mascara(), mu = []; for (let i = 0; i < mz.length; i++) if (mz[i]) mu.push(v(S.vista.bandas, i)); const p = percentiles(mu, [0.02, 0.98]), rango = p[1] - p[0]; return { v, u: otsu(mu.filter(x => x >= p[0] && x <= p[1])) + (0.5 - s) * rango * 0.8 };
+}
+const copas = () => tarea(async () => {
+  const { v, u } = verdor(); if (!(await medirCopas(S.fuente, S.items.filter(enZona), (B, i) => v(B, i) > u, { avance, cancelado: () => S.cancel }))) return; resumen();
 });
 async function porEjemplos(s, op) {
   const f = S.fuente, { r, g, b, lo, hi } = S.rgb, n = (v, k) => (v - lo[k]) / (hi[k] - lo[k] || 1), C = (B, i) => [n(B[r][i], 0), n(B[g][i], 1), n(B[b][i], 2)].map(v => Math.min(0.999, Math.max(0, v)));
@@ -191,7 +199,8 @@ async function porEjemplos(s, op) {
 }
 function resumen() {
   const L = S.items, g = parseFloat($('gsd').value) / 100; $('resConteo').hidden = false; $('total').textContent = nf(L.length); $('queSon').textContent = S.que; let t = '';
-  if (g && L.length) { const ar = areaPx() * g * g, d = L.map(i => (i.x1 - i.x0 + i.y1 - i.y0) / 2 * g); t = `${nf(L.length / ar * 10000, 1)} por hectárea en ${superficie(ar)}. Diámetro mediano: ${nf(mediana(d), 2)} m.`; } $('detalle').textContent = t; botones(); listaTipos(); pintar();
+  if (g && L.length) { const ar = areaPx() * g * g, d = L.map(i => (i.x1 - i.x0 + i.y1 - i.y0) / 2 * g); t = `${nf(L.length / ar * 10000, 1)} por hectárea en ${superficie(ar)}. Diámetro mediano: ${nf(mediana(d), 2)} m.`; } $('detalle').textContent = t;
+  const M = L.filter(i => i.areaCopa !== undefined && enZona(i)), si = M.filter(i => i.copa); $('resCopas').textContent = !M.length ? '' : !si.length ? 'No se distinguió vegetación en los objetos contados.' : `Área de copa: ${g ? `${superficie(si.reduce((q, i) => q + i.areaCopa, 0) * g * g)} en total, ${nf(mediana(si.map(i => i.areaCopa)) * g * g, 2)} m² por planta (mediana). ` : ''}Cubre ${nf(si.reduce((q, i) => q + i.areaCopa, 0) / areaPx() * 100, 1)} % de la superficie.${M.length > si.length ? ` En ${M.length - si.length} no se distinguió la copa.` : ''}`; botones(); listaTipos(); pintar();
 }
 
 /* ---------- modelos propios ---------- */
@@ -321,7 +330,7 @@ function resumenPav() {
 const limpio = t => t.replace(/[^\p{L}\p{N}_-]+/gu, '_');
 const base = () => S.fuente.nombre.replace(/\.[^.]+$/, '');
 function filas() { const g = parseFloat($('gsd').value) / 100 || null, geo = S.fuente.geo, id = S.indice?.id;
-  return S.items.map((it, i) => { const x = (it.x0 + it.x1) / 2, y = (it.y0 + it.y1) / 2, o = { id: i + 1, clase: S.que, tipo: it.tipo || '', x_px: +x.toFixed(1), y_px: +y.toFixed(1) }; if (geo) { const [a, b] = geo.xy(x, y); o.este = +a.toFixed(geo.geografico ? 8 : 3); o.norte = +b.toFixed(geo.geografico ? 8 : 3); const l = geo.lonlat(x, y); if (l) { o.lon = +l[0].toFixed(8); o.lat = +l[1].toFixed(8); } } if (g) o.diametro_m = +((it.x1 - it.x0 + it.y1 - it.y0) / 2 * g).toFixed(3); o.confianza = it.p == null ? '' : +it.p.toFixed(3); o.origen = it.aMano ? 'manual' : 'automatico'; if (id) o[id] = (v => (v === null ? '' : +v.toFixed(4)))(indiceDe(it)); return o; }); }
+  return S.items.map((it, i) => { const x = (it.x0 + it.x1) / 2, y = (it.y0 + it.y1) / 2, o = { id: i + 1, clase: S.que, tipo: it.tipo || '', x_px: +x.toFixed(1), y_px: +y.toFixed(1) }; if (geo) { const [a, b] = geo.xy(x, y); o.este = +a.toFixed(geo.geografico ? 8 : 3); o.norte = +b.toFixed(geo.geografico ? 8 : 3); const l = geo.lonlat(x, y); if (l) { o.lon = +l[0].toFixed(8); o.lat = +l[1].toFixed(8); } } if (g) o.diametro_m = +((it.x1 - it.x0 + it.y1 - it.y0) / 2 * g).toFixed(3); if (it.areaCopa !== undefined && g) o.area_copa_m2 = +(it.areaCopa * g * g).toFixed(3); else if (g && S.items.some(q => q.areaCopa !== undefined)) o.area_copa_m2 = ''; o.confianza = it.p == null ? '' : +it.p.toFixed(3); o.origen = it.aMano ? 'manual' : 'automatico'; if (id) o[id] = (v => (v === null ? '' : +v.toFixed(4)))(indiceDe(it)); return o; }); }
 async function png(nombre) { const f = S.fuente, k = Math.min(1, 3000 / Math.max(f.ancho, f.alto)), c = new OffscreenCanvas(1, 1), p = S.parche; S.parche = null; dibujar(c.getContext('2d'), Math.round(f.ancho * k), Math.round(f.alto * k), { s: k, x: 0, y: 0 }, 1, c); S.parche = p; descargar(nombre, await c.convertToBlob({ type: 'image/png' })); }
 
 /* ---------- eventos ---------- */
@@ -338,7 +347,7 @@ $('paletaF').onchange = () => { if (S.indice?.propia) { S.indice.paleta = $('pal
 $('guardarF').onclick = () => { const nombre = $('nombreF').value.trim(), texto = $('formula').value.trim(); if (!nombre || !texto) { $('errorF').textContent = 'Para guardarla escribe la fórmula y un nombre.'; return; } localStorage.tvFormulas = JSON.stringify([...guardadas().filter(g => g.nombre !== nombre), { nombre, texto }]); $('errorF').textContent = ''; listaCapas(); $('guardadas').value = guardadas().length - 1; };
 $('guardadas').onchange = e => { const g = guardadas()[e.target.value]; if (g) { $('nombreF').value = g.nombre; $('formula').value = g.texto; } }; $('borrarF').onclick = () => { const i = $('guardadas').value; if (i === '') return; localStorage.tvFormulas = JSON.stringify(guardadas().filter((_, k) => k !== +i)); listaCapas(); };
 $('combinar').onclick = () => tarea(() => combinar(S.archivos)); $('mas').onchange = e => { const n = [...e.target.files]; e.target.value = ''; if (n.length) capas(n); }; $('alinear').onclick = () => tarea(alinear); $('indice').onchange = verIndice; $('rmin').onchange = $('rmax').onchange = () => { pintaIndice(); resumenIndice(); }; $('opac').oninput = pintar;
-$('entrenar').onclick = entrenarAqui; $('archModelo').onchange = e => { const a = [...e.target.files]; e.target.value = ''; if (a.length) cargarModelos(a); };
+$('entrenar').onclick = entrenarAqui; $('copas').onclick = copas; $('archModelo').onchange = e => { const a = [...e.target.files]; e.target.value = ''; if (a.length) cargarModelos(a); };
 $('agregarTipo').onclick = agregarTipo; $('nuevoTipo').onkeydown = e => { if (e.key === 'Enter') agregarTipo(); }; $('clasificar').onclick = clasificar; $('grietas').onclick = grietas;
 $('expCsv').onclick = () => { const L = filas(); if (L.length) descargar(`${base()}_conteo.csv`, csv([Object.keys(L[0]), ...L.map(Object.values)]), 'text/csv'); };
 $('expGeo').onclick = () => { if (!S.fuente.geo) return pista('La imagen no tiene georreferencia, así que no hay coordenadas que exportar. Usa el CSV.', true); const L = filas(); descargar(`${base()}_conteo.geojson`, geojson(S.items, S.fuente.geo, (_, i) => L[i]), 'application/geo+json'); };

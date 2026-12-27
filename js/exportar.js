@@ -5,9 +5,11 @@ export function descargar(nombre, datos, tipo) {
 const c = v => { if (v === null || v === undefined || v !== v) return ''; const s = String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : /^[=+@]/.test(s) ? `'${s}` : s; };
 export const csv = filas => '\ufeff' + filas.map(f => f.map(c).join(',')).join('\r\n');
 
+// Contorno cerrado y en sentido antihorario, como pide GeoJSON
+const anillo = (c, P) => { const q = c.map(([x, y]) => P(x, y)), a = q.reduce((s, [x, y], i) => { const [z, w] = q[(i + 1) % q.length]; return s + (x - q[0][0]) * (w - q[0][1]) - (z - q[0][0]) * (y - q[0][1]); }, 0); if (a < 0) q.reverse(); return [...q, q[0]]; };
 export function geojson(items, geo, props) {
   const ll = geo.conv, P = (x, y) => (ll ? geo.lonlat(x, y).map(v => +v.toFixed(8)) : geo.xy(x, y));
-  const o = { type: 'FeatureCollection', features: items.map((it, i) => ({ type: 'Feature', properties: props(it, i), geometry: { type: 'Point', coordinates: P((it.x0 + it.x1) / 2, (it.y0 + it.y1) / 2) } })) };
+  const o = { type: 'FeatureCollection', features: items.map((it, i) => ({ type: 'Feature', properties: props(it, i), geometry: it.copa ? { type: 'Polygon', coordinates: [anillo(it.copa, P)] } : { type: 'Point', coordinates: P((it.x0 + it.x1) / 2, (it.y0 + it.y1) / 2) } })) };
   if (!ll && geo.epsg) o.crs = { type: 'name', properties: { name: `urn:ogc:def:crs:EPSG::${geo.epsg}` } };
   return JSON.stringify(o);
 }

@@ -50,11 +50,12 @@
     <label for="umbral">Sensibilidad <output id="umbralV"></output></label><input id="umbral" type="range" min="0" max="100" value="50">
     <div class="fila"><button id="contar" class="boton principal" disabled>Contar</button><button id="cancelar" class="boton" hidden>Cancelar</button></div>
     <div id="resConteo" hidden>
-      <p class="cifra"><strong id="total">0</strong> <span id="queSon"></span></p><p class="nota" id="detalle"></p>
+      <p class="cifra"><strong id="total">0</strong> <span id="queSon"></span></p><p class="nota" id="detalle"></p><p class="nota" id="resCopas"></p>
       <details id="cajaTipos"><summary>Separar por especie o tipo</summary>
         <p class="nota">Crea los tipos, etiqueta al menos 3 objetos de cada uno en la imagen y clasifica el resto por color, textura y tamaño.</p>
         <div class="fila"><input id="nuevoTipo" placeholder="Nombre, p. ej. Mezquite" aria-label="Nombre del tipo"><button id="agregarTipo" class="boton">Agregar</button></div>
         <ul id="tipos"></ul><button id="clasificar" class="boton" disabled>Clasificar el resto</button><p class="nota" id="notaTipos"></p></details>
+      <button id="copas" class="boton" disabled title="Dibuja el contorno de cada copa y calcula su superficie">Medir área de copa</button>
       <div class="fila"><button class="boton" id="expCsv">CSV</button><button class="boton" id="expGeo">GeoJSON</button><button class="boton" id="expPng1">Imagen</button></div>
     </div>
     <details id="cajaEntrenar"><summary>Entrenar un modelo propio</summary>
