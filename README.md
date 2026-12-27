@@ -15,12 +15,15 @@ Análisis de fotos de drone, ortofotos y levantamientos multiespectrales desde e
 | Contar plantas de cultivo | Umbral automático de verdor (NDVI, o ExG con cámara normal) y separación de plantas que se tocan | Probado con una parcela simulada |
 | Contar otra cosa | Marcas 3 o más ejemplos y busca objetos de color y tamaño parecidos | Preliminar: conviene revisar el resultado |
 | Separar por especie o tipo | Etiquetas algunos objetos y clasifica el resto por color, textura y tamaño | Preliminar: sin validar con especies reales |
+| Separar árboles vivos y secos | Red neuronal DeepForest Alive/Dead sobre cada árbol contado | Revisado a ojo en 2 fotos de drone a 1.4 cm por píxel: acertó en 32 de 33 copas claras |
 | Área de copa | Traza el contorno de cada planta o árbol contado y calcula su superficie y la cobertura | Medido con una parcela simulada |
 | Índices | 20 índices según las bandas disponibles, con áreas por clase | Fórmulas comparadas con Awesome Spectral Indices |
 | Calculadora de bandas | Fórmulas propias con capas e índices de una o varias imágenes, con condiciones y fórmulas guardadas | Resultado comparado con NumPy; alineación probada con tomas simuladas |
 | Grietas en pavimento | Líneas delgadas más oscuras que su entorno | Medido con CrackForest |
 
 Todo conteo se puede limitar a una o varias zonas dibujadas (toca *Zona* otra vez para agregar más) y corregir a mano (agregar y quitar). Con varias zonas se ve el conteo de cada una y el total; se les puede poner nombre, y ese nombre sale en el CSV y el GeoJSON. Un objeto que cae en dos zonas encimadas se cuenta una sola vez, en la primera.
+
+**Vivos y secos.** Cuenta los árboles y toca *Separar vivos y secos*. Solo revisa los árboles que ya están contados: donde los secos están muy juntos, el conteo de árboles se salta muchos, así que agrégalos a mano o entrena un modelo con ellos. *Seco* significa que se ve sin hojas, gris o café: un árbol en reposo o con follaje de otoño también puede salir así. Los dudosos se avisan, y la probabilidad de cada uno sale en el CSV.
 
 ## Qué abre
 

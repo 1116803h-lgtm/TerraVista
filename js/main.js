@@ -1,7 +1,7 @@
 import { FuenteFoto, FuenteTiff, FuenteJuego, asignarBandas, gsdFoto } from './raster.js';
 import { BANDAS, INDICES, calcular, percentiles, estadistica, clasesDe, tabla, degradado } from './indices.js';
 import { compilar } from './formula.js';
-import { MODELOS, BASES, detectar, detectarPropio, entrenarModelo } from './detectar.js';
+import { MODELOS, BASES, detectar, detectarPropio, clasificarVivos, entrenarModelo } from './detectar.js';
 import { listar, guardar, borrar, muestrasDe, exportar, importar } from './modelos.js';
 import { catalogo, traer, paginaSubir } from './repositorio.js';
 import { caja, area, adentro, simplificar, tocaRect, regionesDe } from './contorno.js';
@@ -31,7 +31,7 @@ async function tarea(f) {
 }
 function botones() {
   const h = !!S.fuente && !S.ocupado; for (const i of ['contar', 'grietas', 'indice', 'alinear']) $(i).disabled = !h;
-  $('cancelar').hidden = $('cancelar2').hidden = !S.ocupado; if (S.hoja === 'contar') $('cancelar2').hidden = true; else $('cancelar').hidden = true; $('entrenar').disabled = !h; $('copas').disabled = !h || !S.items.length; $('clasificar').disabled = !h || new Set(S.items.filter(i => i.manual).map(i => i.tipo)).size < 2;
+  $('cancelar').hidden = $('cancelar2').hidden = !S.ocupado; if (S.hoja === 'contar') $('cancelar2').hidden = true; else $('cancelar').hidden = true; $('entrenar').disabled = !h; $('copas').disabled = $('vivos').disabled = !h || !S.items.length; $('vivos').hidden = !paraCopas(); $('clasificar').disabled = !h || new Set(S.items.filter(i => i.manual).map(i => i.tipo)).size < 2;
 }
 
 /* ---------- abrir ---------- */
@@ -238,6 +238,17 @@ function verdor(s = 0.5) {
 const copas = () => tarea(async () => {
   const { v, u } = verdor(); if (!(await medirCopas(S.fuente, S.items.filter(enZona), (B, i) => v(B, i) > u, { avance, cancelado: () => S.cancel }))) return; resumen();
 });
+// Vivos y secos: no aplica a animales ni vehículos
+const paraCopas = () => !['animales', 'vehículos'].includes(S.que), ESTADO = [['Vivo', '#3fae6b'], ['Seco', '#d9534a']];
+const separarVivos = () => tarea(async () => {
+  if (S.fuente.nb < 3) throw new Error('Hace falta una imagen a color.'); const g = gsd(), L = visibles().filter(i => !i.manual && (!i.tipo || ESTADO.some(e => e[0] === i.tipo))); if (!L.length) throw new Error('Todos los objetos ya tienen un tipo puesto por ti o por tu modelo.');
+  const p = await clasificarVivos(S.fuente, S.rgb, L, { gsd: g, avance, cancelado: () => S.cancel }); if (!p) return;
+  L.forEach((i, k) => { i.pSeco = p[k]; i.tipo = ESTADO[p[k] >= 0.5 ? 1 : 0][0]; }); for (const [nombre, color] of ESTADO) if (!S.tipos.some(t => t.nombre === nombre)) S.tipos.push({ nombre, color }); $('cajaTipos').open = true; resumen(); $('resConteo').scrollIntoView({ block: 'nearest' });
+});
+function verVivos(L) {
+  const M = paraCopas() ? L.filter(i => ESTADO.some(e => e[0] === i.tipo)) : [], s = M.filter(i => i.tipo === 'Seco').length, d = M.filter(i => !i.manual && i.pSeco > 0.3 && i.pSeco < 0.7).length;
+  $('resVivos').textContent = !L.some(i => i.pSeco !== undefined) ? '' : `${nf(s)} secos y ${nf(M.length - s)} vivos (${nf(s / (M.length || 1) * 100)} % secos).${d ? ` ${d === 1 ? 'Hay 1 dudoso' : `Hay ${d} dudosos`}.` : ''} Para corregir, elige Vivo o Seco en la lista y toca el árbol. Un árbol en reposo, sin hojas, también sale como seco.`;
+}
 async function porEjemplos(s, op, juntar) {
   const f = S.fuente, { r, g, b, lo, hi } = S.rgb, n = (v, k) => (v - lo[k]) / (hi[k] - lo[k] || 1), C = (B, i) => [n(B[r][i], 0), n(B[g][i], 1), n(B[b][i], 2)].map(v => Math.min(0.999, Math.max(0, v)));
   const diam = mediana(S.ejemplos.map(e => Math.min(e.x1 - e.x0, e.y1 - e.y0))), ob = [], fo = [], N = 24;
@@ -250,7 +261,7 @@ async function porEjemplos(s, op, juntar) {
 }
 function resumen() {
   const L = visibles(), g = parseFloat($('gsd').value) / 100, falta = S.zonas.length ? cuentaZonas().filter(n => n === null).length : S.contadas instanceof Set; listaZonas(); $('resConteo').hidden = false; $('total').textContent = nf(L.length); $('queSon').textContent = S.que; let t = '';
-  if (g && L.length) { const ar = areaPx() * g * g, d = L.map(i => (i.x1 - i.x0 + i.y1 - i.y0) / 2 * g); t = `${nf(L.length / ar * 10000, 1)} por hectárea en ${superficie(ar)}. ${L.some(i => i.borde) ? `Área mediana: ${superficie(mediana(L.filter(i => i.borde).map(i => area(i.borde))) * g * g)}` : `Diámetro mediano: ${nf(mediana(d), 2)} m`}.`; } $('detalle').textContent = falta ? (S.zonas.length ? `Falta contar ${falta === 1 ? 'una zona' : `${falta} zonas`}: toca Contar.` : 'Solo se ha contado dentro de las zonas que borraste. Toca Contar para revisar toda la imagen.') : t;
+  if (g && L.length) { const ar = areaPx() * g * g, d = L.map(i => (i.x1 - i.x0 + i.y1 - i.y0) / 2 * g); t = `${nf(L.length / ar * 10000, 1)} por hectárea en ${superficie(ar)}. ${L.some(i => i.borde) ? `Área mediana: ${superficie(mediana(L.filter(i => i.borde).map(i => area(i.borde))) * g * g)}` : `Diámetro mediano: ${nf(mediana(d), 2)} m`}.`; } verVivos(L); $('detalle').textContent = falta ? (S.zonas.length ? `Falta contar ${falta === 1 ? 'una zona' : `${falta} zonas`}: toca Contar.` : 'Solo se ha contado dentro de las zonas que borraste. Toca Contar para revisar toda la imagen.') : t;
   const M = L.filter(i => i.areaCopa !== undefined && enZona(i)), si = M.filter(i => i.copa); $('resCopas').textContent = !M.length ? '' : !si.length ? 'No se distinguió vegetación en los objetos contados.' : `Área de copa: ${g ? `${superficie(si.reduce((q, i) => q + i.areaCopa, 0) * g * g)} en total, ${nf(mediana(si.map(i => i.areaCopa)) * g * g, 2)} m² por planta (mediana). ` : ''}Cubre ${nf(si.reduce((q, i) => q + i.areaCopa, 0) / areaPx() * 100, 1)} % de la superficie.${M.length > si.length ? ` En ${M.length - si.length} no se distinguió la copa.` : ''}`; botones(); listaTipos(); pintar();
 }
 
@@ -392,7 +403,7 @@ function resumenPav() {
 const limpio = t => t.replace(/[^\p{L}\p{N}_-]+/gu, '_');
 const base = () => S.fuente.nombre.replace(/\.[^.]+$/, '');
 function filas() { const g = parseFloat($('gsd').value) / 100 || null, geo = S.fuente.geo, id = S.indice?.id;
-  return visibles().map((it, i) => { const x = (it.x0 + it.x1) / 2, y = (it.y0 + it.y1) / 2, o = { id: i + 1, clase: S.que, tipo: it.tipo || '', ...(S.zonas.length ? { zona: S.zonas[zonaDe(it)].nombre } : {}), x_px: +x.toFixed(1), y_px: +y.toFixed(1) }; if (geo) { const [a, b] = geo.xy(x, y); o.este = +a.toFixed(geo.geografico ? 8 : 3); o.norte = +b.toFixed(geo.geografico ? 8 : 3); const l = geo.lonlat(x, y); if (l) { o.lon = +l[0].toFixed(8); o.lat = +l[1].toFixed(8); } } if (g) o.diametro_m = +((it.x1 - it.x0 + it.y1 - it.y0) / 2 * g).toFixed(3); if (g && S.items.some(q => q.borde)) o.area_m2 = it.borde ? +(area(it.borde) * g * g).toFixed(2) : ''; if (it.areaCopa !== undefined && g) o.area_copa_m2 = +(it.areaCopa * g * g).toFixed(3); else if (g && S.items.some(q => q.areaCopa !== undefined)) o.area_copa_m2 = ''; o.confianza = it.p == null ? '' : +it.p.toFixed(3); o.origen = it.aMano ? 'manual' : 'automatico'; if (id) o[id] = (v => (v === null ? '' : +v.toFixed(4)))(indiceDe(it)); return o; }); }
+  return visibles().map((it, i) => { const x = (it.x0 + it.x1) / 2, y = (it.y0 + it.y1) / 2, o = { id: i + 1, clase: S.que, tipo: it.tipo || '', ...(S.zonas.length ? { zona: S.zonas[zonaDe(it)].nombre } : {}), x_px: +x.toFixed(1), y_px: +y.toFixed(1) }; if (geo) { const [a, b] = geo.xy(x, y); o.este = +a.toFixed(geo.geografico ? 8 : 3); o.norte = +b.toFixed(geo.geografico ? 8 : 3); const l = geo.lonlat(x, y); if (l) { o.lon = +l[0].toFixed(8); o.lat = +l[1].toFixed(8); } } if (g) o.diametro_m = +((it.x1 - it.x0 + it.y1 - it.y0) / 2 * g).toFixed(3); if (g && S.items.some(q => q.borde)) o.area_m2 = it.borde ? +(area(it.borde) * g * g).toFixed(2) : ''; if (it.areaCopa !== undefined && g) o.area_copa_m2 = +(it.areaCopa * g * g).toFixed(3); else if (g && S.items.some(q => q.areaCopa !== undefined)) o.area_copa_m2 = ''; o.confianza = it.p == null ? '' : +it.p.toFixed(3); if (S.items.some(q => q.pSeco !== undefined)) o.prob_seco = it.pSeco === undefined ? '' : +it.pSeco.toFixed(3); o.origen = it.aMano ? 'manual' : 'automatico'; if (id) o[id] = (v => (v === null ? '' : +v.toFixed(4)))(indiceDe(it)); return o; }); }
 async function png(nombre) { const f = S.fuente, k = Math.min(1, 3000 / Math.max(f.ancho, f.alto)), c = new OffscreenCanvas(1, 1), p = S.parche; S.parche = null; dibujar(c.getContext('2d'), Math.round(f.ancho * k), Math.round(f.alto * k), { s: k, x: 0, y: 0 }, 1, c); S.parche = p; descargar(nombre, await c.convertToBlob({ type: 'image/png' })); }
 
 /* ---------- eventos ---------- */
@@ -409,7 +420,7 @@ $('paletaF').onchange = () => { if (S.indice?.propia) { S.indice.paleta = $('pal
 $('guardarF').onclick = () => { const nombre = $('nombreF').value.trim(), texto = $('formula').value.trim(); if (!nombre || !texto) { $('errorF').textContent = 'Para guardarla escribe la fórmula y un nombre.'; return; } localStorage.tvFormulas = JSON.stringify([...guardadas().filter(g => g.nombre !== nombre), { nombre, texto }]); $('errorF').textContent = ''; listaCapas(); $('guardadas').value = guardadas().length - 1; };
 $('guardadas').onchange = e => { const g = guardadas()[e.target.value]; if (g) { $('nombreF').value = g.nombre; $('formula').value = g.texto; } }; $('borrarF').onclick = () => { const i = $('guardadas').value; if (i === '') return; localStorage.tvFormulas = JSON.stringify(guardadas().filter((_, k) => k !== +i)); listaCapas(); };
 $('combinar').onclick = () => tarea(() => combinar(S.archivos)); $('mas').onchange = e => { const n = [...e.target.files]; e.target.value = ''; if (n.length) capas(n); }; $('alinear').onclick = () => tarea(alinear); $('indice').onchange = verIndice; $('rmin').onchange = $('rmax').onchange = () => { pintaIndice(); resumenIndice(); }; $('opac').oninput = pintar;
-$('entrenar').onclick = entrenarAqui; $('deshacer').onclick = deshacer; $('deConteo').onclick = usarConteo; $('deEjemplos').onclick = () => traerMarcas(S.ejemplos, deCaja, () => false); $('borraMarcas').onclick = () => { cambiaMarcas([]); pista('Marcas borradas. Deshacer las recupera.'); }; $('aEntrenar').onclick = () => { if (!S.marcas.length) usarConteo(); if (S.desde) { $('partir').value = S.desde[0]; $('nombreModelo').value = S.desde[1]; } irA('entrenar'); }; $('copas').onclick = copas; $('archModelo').onchange = e => { const a = [...e.target.files]; e.target.value = ''; if (a.length) cargarModelos(a); };
+$('vivos').onclick = separarVivos; $('entrenar').onclick = entrenarAqui; $('deshacer').onclick = deshacer; $('deConteo').onclick = usarConteo; $('deEjemplos').onclick = () => traerMarcas(S.ejemplos, deCaja, () => false); $('borraMarcas').onclick = () => { cambiaMarcas([]); pista('Marcas borradas. Deshacer las recupera.'); }; $('aEntrenar').onclick = () => { if (!S.marcas.length) usarConteo(); if (S.desde) { $('partir').value = S.desde[0]; $('nombreModelo').value = S.desde[1]; } irA('entrenar'); }; $('copas').onclick = copas; $('archModelo').onchange = e => { const a = [...e.target.files]; e.target.value = ''; if (a.length) cargarModelos(a); };
 $('agregarTipo').onclick = agregarTipo; $('nuevoTipo').onkeydown = e => { if (e.key === 'Enter') agregarTipo(); }; $('clasificar').onclick = clasificar; $('grietas').onclick = grietas;
 $('expCsv').onclick = () => { const L = filas(); if (L.length) descargar(`${base()}_conteo.csv`, csv([Object.keys(L[0]), ...L.map(Object.values)]), 'text/csv'); };
 $('expGeo').onclick = () => { if (!S.fuente.geo) return pista('La imagen no tiene georreferencia, así que no hay coordenadas que exportar. Usa el CSV.', true); const L = filas(); descargar(`${base()}_conteo.geojson`, geojson(visibles(), S.fuente.geo, (_, i) => L[i]), 'application/geo+json'); };

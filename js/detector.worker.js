@@ -68,6 +68,8 @@ async function rasgos(datos, base) {
 const ACCIONES = {
   async cargar(m) { await cargar(m); return [{ motor, hilos: ort.env.wasm.numThreads }]; },
   async inferir(m) { const a = new Float32Array(m.externo ? await externo(m.datos, m.lado, m.umbral) : cajasRetina(await correr(m.datos, m.lado, ['boxes', 'scores']), m.umbral)); return [{ cajas: a }, [a.buffer]]; },
+  // Recortes de n copas, ya a 224 px: probabilidad de que cada una esté seca
+  async vivos({ datos, n }) { const t = new ort.Tensor('float32', datos, [n, 3, 224, 224]), r = await sesion.run({ input: t }), p = await r.p.getData(), a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = p[i * 2 + 1]; r.p.dispose?.(); t.dispose?.(); return [{ p: a }, [a.buffer]]; },
   async cabeza(m) { cabeza = m.cabeza; return [{}]; },
   async contar(m) { const a = new Float32Array(picos(aplicarCabeza(await rasgos(m.datos, m.base), cabeza), cabeza.K, m.umbral).flat()); return [{ cajas: a }, [a.buffer]]; },
   // Probabilidad de interior por celda, para modelos de contorno

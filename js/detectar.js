@@ -83,6 +83,23 @@ export async function detectarPropio(fuente, rgb, region, modelo, opciones) {
   return total < 0 ? { items: [], cancelado: true } : { items: separados(sal), mosaicos: total };
 }
 
+// Copas vivas o secas (clasificador de DeepForest). Se entrenó con recortes a 10 cm por píxel agrandados a 224 px: aquí se preparan igual.
+const VIVOS = { url: 'modelos/vivos.onnx', gsd: 0.10, lado: 224, lote: 8 };
+export async function clasificarVivos(fuente, rgb, items, { gsd, cpu, avance, cancelado }) {
+  alAvance = avance; await cargarModelo(VIVOS, cpu); const L = VIVOS.lado, n = L * L, sal = [], canales = [rgb.r, rgb.g, rgb.b];
+  for (let k = 0; k < items.length; k += VIVOS.lote) {
+    if (cancelado?.()) return null; const G = items.slice(k, k + VIVOS.lote), d = new Float32Array(G.length * 3 * n);
+    for (const [q, it] of G.entries()) {
+      const an = it.x1 - it.x0, al = it.y1 - it.y0, w = Math.min(L, Math.max(2, Math.round(an * gsd / VIVOS.gsd))), h = Math.min(L, Math.max(2, Math.round(al * gsd / VIVOS.gsd))), r = await fuente.leer(it.x0, it.y0, it.x1, it.y1, w, h);
+      canales.forEach((bi, c) => { const b = r.bandas[bi], lo = rgb.lo[c], e = 1 / (rgb.hi[c] - lo || 1), v = i => { const x = b[i]; return x === x ? Math.min(1, Math.max(0, (x - lo) * e)) : 0; };
+        for (let y = 0; y < L; y++) { const fy = Math.min(h - 1, Math.max(0, (y + 0.5) * h / L - 0.5)), y0 = fy | 0, y1 = Math.min(h - 1, y0 + 1), ty = fy - y0;
+          for (let x = 0; x < L; x++) { const fx = Math.min(w - 1, Math.max(0, (x + 0.5) * w / L - 0.5)), x0 = fx | 0, x1 = Math.min(w - 1, x0 + 1), tx = fx - x0; d[(q * 3 + c) * n + y * L + x] = (v(y0 * w + x0) * (1 - tx) + v(y0 * w + x1) * tx) * (1 - ty) + (v(y1 * w + x0) * (1 - tx) + v(y1 * w + x1) * tx) * ty; } } });
+    }
+    sal.push(...(await pedir({ tipo: 'vivos', datos: d, n: G.length }, [d.buffer])).p); avance?.(`Revisando copa ${Math.min(items.length, k + G.length)} de ${items.length}`, (k + G.length) / items.length);
+  }
+  return sal;
+}
+
 async function detectarContorno(fuente, rgb, region, { base, cabeza, gsd: gm, areaMin }, { gsd, umbral, cpu, ...op }) {
   alAvance = op.avance; const f = gm / gsd, e = CEL * f, [X0, Y0, X1, Y1] = region, M = new Mapa(Math.ceil((X1 - X0) / e - 1e-6), Math.ceil((Y1 - Y0) / e - 1e-6)); await cargarModelo(BASES[base], cpu); await pedir({ tipo: 'cabeza', cabeza });
   const total = await recorrer(fuente, rgb, region, LADO, f, { ...op, rejilla: e }, async (d, x, y) => { const { prob, clase } = await pedir({ tipo: 'mapa', datos: d, base: BASES[base].tipo }, [d.buffer]); M.agregar(prob, clase, Math.round((x - X0) / e), Math.round((y - Y0) / e)); });
